@@ -7,7 +7,7 @@ import { deleteCover, deleteHtml, pageKey, putCover, putHtml } from "../lib/stor
 import type { Auth } from "../auth";
 import type { Env } from "../env";
 import { requireAuth, type UserVar } from "../lib/auth-mw";
-import { getSimplePageStats, recordDemand } from "../lib/page-stats";
+import { getSimplePageStats, recordDemandBatch } from "../lib/page-stats";
 
 /** slugify a title into a URL-safe, unique-ish id fragment. */
 function slugify(s: string): string {
@@ -124,6 +124,7 @@ export function createApi(getAuth: (env: Env) => Auth) {
   // Note: must use "/pages/*" so the middleware also runs for /pages/:id,
   // /pages/:id PUT/DELETE etc. A bare "/pages" only matches that exact path.
   api.use("/pages/*", requireAuth((c) => getAuth(c.env)));
+  api.use("/demand/*", requireAuth((c) => getAuth(c.env)));
 
   api.get("/pages", async (c) => {
     const user = c.get("user");
@@ -219,21 +220,64 @@ export function createApi(getAuth: (env: Env) => Auth) {
     if (!row || row.userId !== user.id) return c.json({ error: "not found" }, 404);
     const uRow = await db.select().from(schema.user).where(eq(schema.user.id, user.id)).get();
     const stats = await getSimplePageStats(c.env, row, uRow?.subdomain ?? null);
-    c.executionCtx.waitUntil(
-      recordDemand(c.env, {
-        kind: "user_stats_click",
-        actorId: user.id,
-        actorKind: "user",
-        actorLabel: uRow?.email ?? user.email,
-        pageId: row.id,
-        pageTitle: row.title,
-      }),
-    );
+    // NOTE: clicks are NOT recorded here — the app batches them client-side and
+    // posts to /api/demand/batch (one upload for many clicks).
     return c.json({
       page: { id: row.id, title: row.title },
       stats,
       note: "Minimal stats while we test demand. Counts page views recorded since 2026-12-18 (UTC).",
     });
+  });
+
+  // Batched demand-probe events for the per-page "Stats" button. The app
+  // queues clicks in localStorage and uploads them together (pagehide /
+  // visibilitychange / every N clicks). Body: { events: [{ pageId, ts }] }.
+  // Only `user_stats_click` is accepted here; page & actor come from the
+  // session and the user's own page list (client values are not trusted).
+  api.post("/demand/batch", async (c) => {
+    const user = c.get("user");
+    const body = (await c.req.json().catch(() => null)) as { events?: unknown } | null;
+    const raw = body && Array.isArray(body.events) ? body.events.slice(0, 200) : [];
+    if (!raw.length) return c.json({ ok: true, accepted: 0 });
+    const db = getDb(c.env);
+    const uRow = await db.select().from(schema.user).where(eq(schema.user.id, user.id)).get();
+    const owned = await db
+      .select({ id: schema.page.id, title: schema.page.title })
+      .from(schema.page)
+      .where(eq(schema.page.userId, user.id))
+      .all();
+    const titleById = new Map(owned.map((p) => [p.id, p.title]));
+    const now = Date.now();
+    const events: Array<{
+      ts: number;
+      kind: "user_stats_click";
+      actorId: string;
+      actorKind: "user";
+      actorLabel: string;
+      pageId: string;
+      pageTitle: string;
+      meta: string | null;
+    }> = [];
+    const ua = c.req.header("user-agent")?.slice(0, 200) ?? null;
+    for (const item of raw) {
+      const e = item as { pageId?: unknown; ts?: unknown };
+      const pageId = typeof e.pageId === "string" ? e.pageId.slice(0, 60) : "";
+      if (!pageId || !titleById.has(pageId)) continue; // not owned / unknown page
+      const tsNum = typeof e.ts === "number" && Number.isFinite(e.ts) ? e.ts : now;
+      const ts = Math.min(now + 5 * 60_000, Math.max(now - 30 * 86400000, tsNum));
+      events.push({
+        ts,
+        kind: "user_stats_click",
+        actorId: user.id,
+        actorKind: "user",
+        actorLabel: uRow?.email ?? user.email,
+        pageId,
+        pageTitle: titleById.get(pageId) ?? "",
+        meta: ua,
+      });
+    }
+    const accepted = await recordDemandBatch(c.env, events);
+    return c.json({ ok: true, accepted });
   });
 
   api.put("/pages/:id", async (c) => {

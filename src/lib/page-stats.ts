@@ -98,6 +98,48 @@ export async function recordDemand(
   }
 }
 
+/**
+ * Record a batch of demand events in as few statements as possible.
+ * D1 caps bound parameters per query (100), so rows go in chunks of 10.
+ */
+export async function recordDemandBatch(
+  env: Env,
+  events: Array<{
+    ts: number;
+    kind: DemandKind;
+    actorId?: string | null;
+    actorKind?: string | null;
+    actorLabel?: string | null;
+    pageId?: string | null;
+    pageTitle?: string | null;
+    meta?: string | null;
+  }>,
+): Promise<number> {
+  if (!events.length) return 0;
+  const db = getDb(env);
+  const rows = events.map((ev) => ({
+    ts: ev.ts,
+    date: utcDate(ev.ts),
+    kind: ev.kind,
+    actorId: ev.actorId?.slice(0, 120) ?? null,
+    actorKind: ev.actorKind?.slice(0, 20) ?? null,
+    actorLabel: ev.actorLabel?.slice(0, 160) ?? null,
+    pageId: ev.pageId?.slice(0, 60) ?? null,
+    pageTitle: ev.pageTitle?.slice(0, 200) ?? null,
+    meta: ev.meta?.slice(0, 300) ?? null,
+  }));
+  let accepted = 0;
+  try {
+    for (let i = 0; i < rows.length; i += 10) {
+      await db.insert(schema.statsDemand).values(rows.slice(i, i + 10));
+      accepted += Math.min(10, rows.length - i);
+    }
+  } catch (e) {
+    console.error("[demand] recordDemandBatch failed", e);
+  }
+  return accepted;
+}
+
 export interface DemandSummary {
   userClicks: number;
   userClickers: number;

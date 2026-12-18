@@ -509,7 +509,7 @@ async function loadPages() {
               <button class="edit" data-id="\${p.id}">\${t.actEdit}</button>
               <button class="view" data-id="\${p.id}">\${t.actView}</button>
               <button class="pub-toggle" data-id="\${p.id}" data-pub="\${p.isPublic}">\${p.isPublic ? t.actPriv : t.actPub}</button>
-              <button class="stats" data-id="\${p.id}">\${t.actStats}</button>
+              <button class="stats" data-id="\${p.id}" data-title="\${escapeHtml(p.title || "")}">\${t.actStats}</button>
               <button class="del" data-id="\${p.id}">🗑</button>
             </div>
             <div class="my-card-stats" style="display:none"></div>
@@ -547,6 +547,7 @@ async function loadPages() {
         const box = card.querySelector(".my-card-stats");
         try {
           const { stats } = await api(\`/api/pages/\${b.dataset.id}/stats\`);
+          queueDemandClick(b.dataset.id, b.dataset.title || "");
           box.textContent = LANG === "zh"
             ? \`📊 累计浏览 \${stats.pv} · 访客 \${stats.uv} · 近 7 天 \${stats.pv7} 次（极简测试数据）\`
             : \`📊 \${stats.pv} views · \${stats.uv} visitors · \${stats.pv7} in last 7 days (minimal beta)\`;
@@ -568,6 +569,59 @@ async function loadPages() {
     list.innerHTML = \`<li>\${t.error} \${escapeHtml(err.message)}</li>\`;
   }
 }
+
+// Demand probe for the "Stats" button: clicks are queued in localStorage and
+// uploaded in one batch (pagehide / visibilitychange / every 10 clicks), so
+// clicking the button does not write to the server each time.
+const DEMAND_KEY = "hh_demand_q";
+const DEMAND_BATCH = 10;
+
+function queueDemandClick(pageId, pageTitle) {
+  if (!pageId) return;
+  let q = [];
+  try { q = JSON.parse(localStorage.getItem(DEMAND_KEY) || "[]") || []; } catch (e) { q = []; }
+  q.push({ pageId, pageTitle, ts: Date.now() });
+  try { localStorage.setItem(DEMAND_KEY, JSON.stringify(q.slice(-100))); } catch (e) {}
+  if (q.length >= DEMAND_BATCH) flushDemand();
+}
+
+function flushDemand() {
+  let q = [];
+  try { q = JSON.parse(localStorage.getItem(DEMAND_KEY) || "[]") || []; } catch (e) { q = []; }
+  if (!q.length) return;
+  const body = JSON.stringify({ events: q });
+  try { localStorage.removeItem(DEMAND_KEY); } catch (e) {}
+  let sent = false;
+  if (navigator.sendBeacon) {
+    try { sent = navigator.sendBeacon("/api/demand/batch", new Blob([body], { type: "application/json" })); } catch (e) { sent = false; }
+  }
+  if (!sent) {
+    fetch("/api/demand/batch", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+      credentials: "same-origin",
+      keepalive: true,
+    })
+      .then((r) => {
+        if (r.ok || r.status === 401) return; // 401 = not logged in; drop the queue
+        throw new Error("http " + r.status);
+      })
+      .catch(() => {
+        // Put the events back so the next flush retries (bounded queue).
+        try {
+          const cur = JSON.parse(localStorage.getItem(DEMAND_KEY) || "[]") || [];
+          localStorage.setItem(DEMAND_KEY, JSON.stringify(q.concat(cur).slice(-100)));
+        } catch (e) {}
+      });
+  }
+}
+
+window.addEventListener("pagehide", flushDemand);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushDemand(); });
+// Flush any leftovers from a previous visit when the app shell loads.
+if (document.readyState !== "loading") flushDemand();
+else document.addEventListener("DOMContentLoaded", flushDemand);
 
 // Upload an existing HTML file (default action).
 function uploadPage() {
