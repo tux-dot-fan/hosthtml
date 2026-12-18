@@ -360,8 +360,9 @@ app.get("/admin/users", async (c) => {
   const lang = c.req.query("lang") === "zh" ? "zh" : "en";
   const email = await sessionEmail(c);
   const isAdmin = !!email && adminEmails(c.env).includes(email);
-  const users = isAdmin ? await listAdminUsers(c.env) : undefined;
-  return c.html(renderAdminUsers({ lang, admin: isAdmin, users }));
+  const q = (c.req.query("q") || "").trim().slice(0, 80);
+  const users = isAdmin ? await listAdminUsers(c.env, { q }) : undefined;
+  return c.html(renderAdminUsers({ lang, admin: isAdmin, users, q }));
 });
 app.get("/admin/users/", (c) => c.redirect("/admin/users", 301));
 
@@ -386,6 +387,8 @@ app.get("/admin/pages", async (c) => {
         dir: c.req.query("dir"),
         page: parseInt(c.req.query("page") || "1", 10) || 1,
         perPage: parseInt(c.req.query("per") || "50", 10) || 50,
+        q: (c.req.query("q") || "").trim().slice(0, 80),
+        user: (c.req.query("user") || "").trim().slice(0, 80),
       })
     : undefined;
   return c.html(renderAdminPages({ lang, admin: isAdmin, list }));

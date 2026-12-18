@@ -1951,6 +1951,16 @@ const ADMIN_CSS = `
   .adm-pager a:hover { background:var(--bg-soft); }
   .adm-pager a.off { opacity:.45; pointer-events:none; }
 
+  /* Filters */
+  .adm-filters { display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap; padding:12px 18px; border-bottom:1px solid var(--border); }
+  .adm-field { display:flex; flex-direction:column; gap:4px; font-size:10.5px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
+  .adm-input { box-sizing:border-box; height:32px; padding:0 10px; font-size:13px; font-family:inherit; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); min-width:210px; }
+  .adm-input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+  .adm-btn { box-sizing:border-box; height:32px; padding:0 14px; font-size:13px; font-weight:600; font-family:inherit; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+  .adm-btn:hover { filter:brightness(1.08); }
+  .adm-clear { height:32px; display:inline-flex; align-items:center; padding:0 6px; font-size:12.5px; color:var(--muted); text-decoration:none; }
+  .adm-clear:hover { color:var(--text); }
+
   /* Gate */
   .adm-gate { max-width:420px; margin:90px auto; text-align:center; border:1px solid var(--border); border-radius:16px; padding:40px 30px; background:var(--bg-elev); }
   .adm-gate .ico { width:46px; height:46px; border-radius:13px; margin:0 auto 14px; background:var(--hero-grad); display:flex; align-items:center; justify-content:center; color:#fff; }
@@ -2151,6 +2161,8 @@ export function renderAdmin(opts: { lang?: string; admin?: boolean; stats?: Admi
 export function renderAdminUsers(opts: {
   lang?: string;
   admin?: boolean;
+  /** Echo of the applied search query. */
+  q?: string;
   users?: Array<{
     id: string;
     name: string;
@@ -2183,14 +2195,27 @@ export function renderAdminUsers(opts: {
       </tr>`,
     )
     .join("");
+  const q = opts.q || "";
   const content = `
     <div class="adm-head">
       <h1>${isZh ? "用户" : "Users"}</h1>
-      <p>${isZh
-        ? `${opts.users.length} 个用户 · ${withPages} 个有文档 · 共 ${totalPages} 篇 · 按注册时间倒序`
-        : `${opts.users.length} users · ${withPages} with pages · ${totalPages} pages · newest first`}</p>
+      <p>${q
+        ? (isZh
+            ? `搜索 “${esc(q)}” 匹配 ${opts.users.length} 个用户 · 其中 ${withPages} 个有文档 · 共 ${totalPages} 篇`
+            : `${opts.users.length} users match “${esc(q)}” · ${withPages} with pages · ${totalPages} pages`)
+        : (isZh
+            ? `${opts.users.length} 个用户 · ${withPages} 个有文档 · 共 ${totalPages} 篇 · 按注册时间倒序`
+            : `${opts.users.length} users · ${withPages} with pages · ${totalPages} pages · newest first`)}</p>
     </div>
     <div class="adm-panel">
+      <form class="adm-filters" method="get" action="/admin/users">
+        ${isZh ? '<input type="hidden" name="lang" value="zh" />' : ""}
+        <label class="adm-field">${isZh ? "用户名 / 邮箱" : "Name / email"}
+          <input class="adm-input" type="search" name="q" value="${esc(q)}" placeholder="${isZh ? "搜索用户名或邮箱" : "Search name or email"}" />
+        </label>
+        <button class="adm-btn" type="submit">${isZh ? "搜索" : "Search"}</button>
+        ${q ? `<a class="adm-clear" href="/admin/users${isZh ? "?lang=zh" : ""}">${isZh ? "清除" : "Clear"}</a>` : ""}
+      </form>
       <div class="adm-scroll">
         <table class="adm-tbl">
           <thead><tr>
@@ -2297,16 +2322,24 @@ export function renderAdminPages(opts: {
     totalPages: number;
     sort: AdminPageSortKey;
     dir: "asc" | "desc";
+    /** Echo of the applied filters. */
+    q: string;
+    user: string;
   };
 }): string {
   const isZh = opts.lang === "zh";
   if (!opts.admin || !opts.list) return adminGate(opts.lang);
   const L = opts.list;
-  const href = (sort: AdminPageSortKey, dir: "asc" | "desc", page = 1): string => {
+  const href = (sort: AdminPageSortKey, dir: "asc" | "desc", page = 1, keepFilters = true): string => {
     const p = new URLSearchParams();
     p.set("sort", sort);
     p.set("dir", dir);
     if (page > 1) p.set("page", String(page));
+    if (L.perPage !== 50) p.set("per", String(L.perPage));
+    if (keepFilters) {
+      if (L.q) p.set("q", L.q);
+      if (L.user) p.set("user", L.user);
+    }
     if (isZh) p.set("lang", "zh");
     return `/admin/pages?${p.toString()}`;
   };
@@ -2357,12 +2390,16 @@ export function renderAdminPages(opts: {
         </div>`
       : "";
 
+  const filtered = !!(L.q || L.user);
+  const filterBits: string[] = [];
+  if (L.q) filterBits.push(isZh ? `名称含 “${esc(L.q)}”` : `title ~ “${esc(L.q)}”`);
+  if (L.user) filterBits.push(isZh ? `所有者含 “${esc(L.user)}”` : `owner ~ “${esc(L.user)}”`);
   const content = `
     <div class="adm-head">
       <h1>${isZh ? "文档" : "Pages"}</h1>
       <p>${isZh
-        ? `共 ${L.total} 篇 · 当前按 ${L.sort} ${L.dir === "asc" ? "升序" : "降序"} · 每页 ${L.perPage} 条`
-        : `${L.total} pages · sorted by ${L.sort} ${L.dir} · ${L.perPage} per page`}</p>
+        ? `${filtered ? "匹配 " : "共 "}${L.total} 篇${filterBits.length ? `（${filterBits.join("，")}）` : ""} · 当前按 ${L.sort} ${L.dir === "asc" ? "升序" : "降序"} · 每页 ${L.perPage} 条`
+        : `${L.total} ${filtered ? "matching " : ""}pages${filtered ? ` (${filterBits.join(", ")})` : ""} · sorted by ${L.sort} ${L.dir} · ${L.perPage} per page`}</p>
     </div>
     <div class="adm-panel">
       <div class="adm-panel-h">
@@ -2370,6 +2407,20 @@ export function renderAdminPages(opts: {
         <span class="fill"></span>
         <div class="adm-seg">${quick}</div>
       </div>
+      <form class="adm-filters" method="get" action="/admin/pages">
+        <input type="hidden" name="sort" value="${L.sort}" />
+        <input type="hidden" name="dir" value="${L.dir}" />
+        ${L.perPage !== 50 ? `<input type="hidden" name="per" value="${L.perPage}" />` : ""}
+        ${isZh ? '<input type="hidden" name="lang" value="zh" />' : ""}
+        <label class="adm-field">${isZh ? "文档名称" : "Page name"}
+          <input class="adm-input" type="search" name="q" value="${esc(L.q)}" placeholder="${isZh ? "搜索标题 / slug" : "Search title / slug"}" />
+        </label>
+        <label class="adm-field">${isZh ? "用户名" : "User"}
+          <input class="adm-input" type="search" name="user" value="${esc(L.user)}" placeholder="${isZh ? "按所有者名称 / 邮箱过滤" : "Filter by owner name / email"}" />
+        </label>
+        <button class="adm-btn" type="submit">${isZh ? "搜索" : "Search"}</button>
+        ${filtered ? `<a class="adm-clear" href="${href(L.sort, L.dir, 1, false)}">${isZh ? "清除筛选" : "Clear"}</a>` : ""}
+      </form>
       <div class="adm-scroll">
         <table class="adm-tbl">
           <thead><tr>
@@ -2380,7 +2431,7 @@ export function renderAdminPages(opts: {
             ${sortHeader("created", isZh ? "创建时间 (UTC)" : "Created (UTC)")}
             ${sortHeader("updated", isZh ? "更新时间 (UTC)" : "Updated (UTC)")}
           </tr></thead>
-          <tbody>${rows || `<tr><td colspan="6" class="adm-empty">${isZh ? "暂无文档" : "No pages yet"}</td></tr>`}</tbody>
+          <tbody>${rows || `<tr><td colspan="6" class="adm-empty">${filtered ? (isZh ? "没有匹配的文档" : "No pages match these filters") : (isZh ? "暂无文档" : "No pages yet")}</td></tr>`}</tbody>
         </table>
       </div>
       ${pager}
