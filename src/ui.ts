@@ -1836,9 +1836,8 @@ ${GTM_BODY}
 </body>
 </html>`;
 }
-
 // ===========================================================================
-// Admin dashboard pages (/admin, /admin/users, /admin/agents, /admin/pages)
+// Admin dashboard (/admin, /admin/users, /admin/agents, /admin/pages)
 // ===========================================================================
 
 export interface AdminStatsData {
@@ -1850,45 +1849,138 @@ export interface AdminStatsData {
 export type AdminActive = "overview" | "users" | "agents" | "pages";
 
 const ADMIN_CSS = `
-.adm-shell { display:grid; grid-template-columns: 200px minmax(0, 1fr); gap: 26px; align-items: start; }
-@media (max-width: 760px) { .adm-shell { grid-template-columns: 1fr; } }
-.adm-side { position: sticky; top: 70px; border: 1px solid var(--border); border-radius: 12px; padding: 10px; background: var(--bg-elev); }
-.adm-side a { display: block; padding: 8px 12px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; margin-bottom: 2px; }
-.adm-side a:hover { background: var(--bg-soft); }
-.adm-side a.cur { background: var(--accent); color: #fff; font-weight: 600; }
-.adm-side .lbl { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 6px 12px 8px; }
-.adm-main { min-width: 0; }
-.adm-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:14px; margin:18px 0 24px; }
-.adm-card { border:1px solid var(--border); border-radius:12px; padding:16px 18px; background:var(--bg-elev); }
-.adm-card .k { font-size:12px; color:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
-.adm-card .v { font-size:28px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
-.adm-chart { display:flex; align-items:flex-end; gap:2px; height:150px; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--bg-elev); overflow-x:auto; }
-.adm-bar { flex:1 1 0; min-width:4px; background:var(--accent); border-radius:3px 3px 0 0; opacity:.85; }
-.adm-bar:hover { opacity:1; }
-.adm-bar.zero { background:var(--border); }
-.adm-ranges { display:flex; gap:8px; align-items:center; margin:14px 0 10px; flex-wrap:wrap; }
-.adm-ranges a { font-size:13px; padding:5px 11px; border-radius:8px; border:1px solid var(--border); color:var(--text); text-decoration:none; }
-.adm-ranges a.cur { background:var(--accent); border-color:var(--accent); color:#fff; }
-.adm-gate { text-align:center; padding:60px 20px; }
-.adm-tbl-wrap { overflow:auto; border:1px solid var(--border); border-radius:12px; }
-.adm-tbl-wrap table { margin:0; border:0; }
-.adm-tbl-wrap .doc-tbl th { white-space:nowrap; }
-.adm-tbl-wrap .doc-tbl td { vertical-align:top; }
-.adm-tbl-wrap .doc-tbl th a { color:var(--text); text-decoration:none; }
-.adm-tbl-wrap .doc-tbl th a.cur { color:var(--accent); }
-.adm-num { text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
-.adm-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
-.adm-tag { display:inline-block; font-size:11px; padding:1px 8px; border-radius: 999px; border:1px solid var(--border); color:var(--muted); }
-.adm-tag.pub { color:#1a7f37; border-color:#1a7f37; }
-.adm-tag.rev { color:#cf222e; border-color:#cf222e; }
-.adm-pager { display:flex; gap:10px; align-items:center; justify-content:flex-end; margin:14px 0 0; font-size:13px; }
-.adm-pager a { padding:5px 11px; border-radius:8px; border:1px solid var(--border); color:var(--text); text-decoration:none; }
-.adm-pager a.cur { background:var(--accent); border-color:var(--accent); color:#fff; }
-.adm-pager a.off { opacity:.4; pointer-events:none; }
-.adm-links { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 14px; }
-.adm-links a { font-size:13px; padding:5px 11px; border-radius:8px; border:1px solid var(--border); color:var(--text); text-decoration:none; }
-.adm-links a.cur { background:var(--accent); border-color:var(--accent); color:#fff; }
+  /* ---------- Admin console ---------- */
+  body.adm { background: var(--bg); }
+  .adm-top { display:flex; align-items:center; gap:12px; height:56px; padding:0 22px; border-bottom:1px solid var(--border); background:var(--bg-elev); position:sticky; top:0; z-index:60; }
+  .adm-brand { display:flex; align-items:center; gap:9px; font-weight:700; font-size:15px; color:var(--text); text-decoration:none; letter-spacing:-.01em; }
+  .adm-brand .logo { width:26px; height:26px; border-radius:8px; background:var(--hero-grad); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:800; font-family:'JetBrains Mono',ui-monospace,monospace; }
+  .adm-badge { font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); padding:3px 9px; border-radius:999px; }
+  .adm-top .spacer { flex:1; }
+  .adm-top-link { font-size:13px; color:var(--muted); text-decoration:none; padding:6px 10px; border-radius:8px; }
+  .adm-top-link:hover { color:var(--text); background:var(--bg-soft); }
+  .adm-lang { font-size:12px; font-weight:600; color:var(--text); text-decoration:none; border:1px solid var(--border); padding:5px 10px; border-radius:8px; }
+  .adm-lang:hover { background:var(--bg-soft); }
+
+  .adm-shell { display:grid; grid-template-columns: 228px minmax(0, 1fr); min-height: calc(100vh - 56px); }
+  .adm-side { border-right:1px solid var(--border); padding:18px 12px; position:sticky; top:56px; height:calc(100vh - 56px); box-sizing:border-box; }
+  .adm-side .lbl { font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); padding:6px 12px 10px; }
+  .adm-side a { display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:9px; color:var(--text); text-decoration:none; font-size:13.5px; font-weight:500; margin-bottom:2px; transition:background .12s, color .12s; }
+  .adm-side a svg { width:16px; height:16px; flex:none; opacity:.65; }
+  .adm-side a:hover { background:var(--bg-soft); }
+  .adm-side a.cur { background:color-mix(in srgb, var(--accent) 12%, transparent); color:var(--accent); font-weight:600; }
+  .adm-side a.cur svg { opacity:1; }
+  .adm-side .foot { margin-top:22px; padding:12px; border-top:1px solid var(--border); font-size:11.5px; color:var(--muted); line-height:1.6; }
+
+  .adm-main { padding:28px 32px 56px; min-width:0; }
+  .adm-inner { max-width:1120px; margin:0 auto; }
+  .adm-head { display:flex; align-items:flex-end; gap:14px; flex-wrap:wrap; margin-bottom:20px; }
+  .adm-head h1 { margin:0; font-size:24px; font-weight:700; letter-spacing:-.02em; line-height:1.2; }
+  .adm-head p { margin:0 0 2px; font-size:13px; color:var(--muted); }
+  .adm-head .fill { flex:1; }
+
+  /* KPI cards */
+  .adm-kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-bottom:22px; }
+  .adm-kpi { border:1px solid var(--border); border-radius:12px; padding:14px 16px 13px; background:var(--bg-elev); }
+  .adm-kpi .k { font-size:11.5px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
+  .adm-kpi .v { font-size:24px; font-weight:700; letter-spacing:-.02em; margin-top:6px; font-variant-numeric:tabular-nums; line-height:1.1; }
+  .adm-kpi .s { font-size:12px; color:var(--muted); margin-top:4px; }
+
+  /* Panels */
+  .adm-panel { border:1px solid var(--border); border-radius:14px; background:var(--bg-elev); overflow:hidden; margin-bottom:20px; }
+  .adm-panel-h { display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  .adm-panel-h h2 { margin:0; font-size:14.5px; font-weight:650; letter-spacing:-.01em; }
+  .adm-panel-h .sub { font-size:12.5px; color:var(--muted); }
+  .adm-panel-h .fill { flex:1; }
+  .adm-panel-b { padding:16px 18px; }
+  .adm-panel-b.flush { padding:0; }
+
+  /* Segmented control */
+  .adm-seg { display:inline-flex; border:1px solid var(--border); border-radius:9px; padding:2px; gap:2px; background:var(--bg-soft); }
+  .adm-seg a { font-size:12.5px; font-weight:500; padding:4px 10px; border-radius:7px; color:var(--muted); text-decoration:none; line-height:1.4; }
+  .adm-seg a:hover { color:var(--text); }
+  .adm-seg a.cur { background:var(--bg-elev); color:var(--text); font-weight:650; box-shadow:0 1px 2px rgba(0,0,0,.14), 0 0 0 1px var(--border); }
+
+  /* Chart */
+  .adm-chart { display:flex; align-items:flex-end; gap:3px; height:168px; padding:18px 18px 14px; background-image:linear-gradient(to bottom, transparent calc(25% - 1px), var(--border) 25%, transparent calc(25% + 1px), transparent calc(50% - 1px), var(--border) 50%, transparent calc(50% + 1px), transparent calc(75% - 1px), var(--border) 75%, transparent calc(75% + 1px)); background-size:100% 130px; background-position:0 18px; background-repeat:no-repeat; }
+  .adm-chart .bar { flex:1 1 0; min-width:3px; border-radius:4px 4px 2px 2px; background:linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 62%, #7c5cff)); opacity:.88; transition:opacity .1s; }
+  .adm-chart .bar:hover { opacity:1; }
+  .adm-chart .bar.zero { background:var(--border); opacity:.7; }
+  .adm-chart-x { display:flex; justify-content:space-between; padding:0 18px 12px; font-size:11px; color:var(--muted); font-family:'JetBrains Mono',ui-monospace,monospace; }
+
+  /* Tables */
+  table.adm-tbl { width:100%; border-collapse:collapse; font-size:13.5px; }
+  table.adm-tbl th { text-align:left; font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding:10px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); white-space:nowrap; }
+  table.adm-tbl th a { color:var(--muted); text-decoration:none; }
+  table.adm-tbl th a:hover { color:var(--text); }
+  table.adm-tbl th a.cur { color:var(--accent); }
+  table.adm-tbl td { padding:11px 14px; border-bottom:1px solid var(--border); vertical-align:middle; }
+  table.adm-tbl tbody tr:last-child td { border-bottom:0; }
+  table.adm-tbl tbody tr:hover td { background:var(--bg-soft); }
+  table.adm-tbl .r { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  table.adm-tbl th.r { text-align:right; }
+  table.adm-tbl .main { font-weight:600; color:var(--text); }
+  table.adm-tbl .sub { font-size:12px; color:var(--muted); margin-top:2px; }
+  .adm-scroll { overflow-x:auto; }
+
+  /* Bits inside tables */
+  .adm-who { display:flex; align-items:center; gap:10px; }
+  .adm-av { width:30px; height:30px; border-radius:9px; flex:none; display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; background:var(--hero-grad); letter-spacing:.02em; }
+  .adm-av.bot { background:linear-gradient(135deg,#64748b,#334155); }
+  .adm-mono { font-family:'JetBrains Mono',ui-monospace,monospace; font-size:11.5px; color:var(--muted); }
+  .adm-code { font-family:'JetBrains Mono',ui-monospace,monospace; font-size:11.5px; background:var(--bg-soft); border:1px solid var(--border); border-radius:6px; padding:2px 7px; color:var(--text); white-space:nowrap; }
+  .adm-pill { display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:600; padding:3px 9px; border-radius:999px; white-space:nowrap; }
+  .adm-pill::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+  .adm-pill.pub { color:#1a7f37; background:rgba(26,127,55,.12); }
+  .adm-pill.priv { color:var(--muted); background:var(--bg-soft); }
+  .adm-pill.rev { color:#cf222e; background:rgba(207,34,46,.12); }
+  @media (prefers-color-scheme: dark) {
+    .adm-pill.pub { color:#4ac26b; background:rgba(74,194,107,.14); }
+    .adm-pill.rev { color:#ff7b72; background:rgba(255,123,114,.14); }
+  }
+  .adm-size { display:flex; align-items:center; gap:10px; justify-content:flex-end; }
+  .adm-size .track { width:64px; height:5px; border-radius:3px; background:var(--bg-soft); overflow:hidden; flex:none; }
+  .adm-size .fillbar { height:100%; border-radius:3px; background:var(--accent); }
+  .adm-size .num { min-width:62px; text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .adm-count { display:inline-block; min-width:26px; text-align:center; font-variant-numeric:tabular-nums; font-weight:600; font-size:12.5px; padding:2px 8px; border-radius:7px; background:var(--bg-soft); border:1px solid var(--border); }
+  .adm-count.zero { color:var(--muted); font-weight:500; }
+  .adm-empty { padding:34px 18px; text-align:center; color:var(--muted); font-size:13.5px; }
+
+  /* Pager */
+  .adm-pager { display:flex; align-items:center; gap:10px; padding:12px 16px; border-top:1px solid var(--border); justify-content:flex-end; font-size:12.5px; color:var(--muted); }
+  .adm-pager a { padding:5px 11px; border:1px solid var(--border); border-radius:8px; color:var(--text); text-decoration:none; font-size:12.5px; background:var(--bg-elev); }
+  .adm-pager a:hover { background:var(--bg-soft); }
+  .adm-pager a.off { opacity:.45; pointer-events:none; }
+
+  /* Gate */
+  .adm-gate { max-width:420px; margin:90px auto; text-align:center; border:1px solid var(--border); border-radius:16px; padding:40px 30px; background:var(--bg-elev); }
+  .adm-gate .ico { width:46px; height:46px; border-radius:13px; margin:0 auto 14px; background:var(--hero-grad); display:flex; align-items:center; justify-content:center; color:#fff; }
+  .adm-gate h1 { font-size:19px; margin:0 0 8px; letter-spacing:-.01em; }
+
+  @media (max-width: 820px) {
+    .adm-shell { grid-template-columns: 1fr; }
+    .adm-side { position:static; height:auto; border-right:0; border-bottom:1px solid var(--border); display:flex; gap:4px; overflow-x:auto; padding:10px 12px; }
+    .adm-side .lbl, .adm-side .foot { display:none; }
+    .adm-side a { margin:0; white-space:nowrap; }
+    .adm-main { padding:20px 16px 44px; }
+  }
 `;
+
+function admIcon(name: AdminActive): string {
+  const p: Record<AdminActive, string> = {
+    overview: '<path d="M3 14V10M7.5 14V6M12 14V8.5M16.5 14V3"/>',
+    users: '<circle cx="9" cy="6.5" r="3"/><path d="M2.5 17c.6-3 3.2-4.6 6.5-4.6s5.9 1.6 6.5 4.6"/><path d="M16 5.2a2.8 2.8 0 010 5.2M17.5 16.9c-.2-1.8-.9-3.2-2-4.2"/>',
+    agents: '<rect x="4" y="7" width="12" height="9" rx="2.5"/><path d="M12 7V4.5M9 11.5h.01M13 11.5h.01M2 10.5v2M18 10.5v2"/>',
+    pages: '<path d="M5 3h7l4 4v10a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/><path d="M12 3v4h4M7 11h6M7 14h4"/>',
+  };
+  return `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${p[name]}</svg>`;
+}
+
+/** "YYYY-MM-DD HH:MM" in UTC for tables. */
+function fmtTime(ms: number): string {
+  // Guard against 0 / pre-2000 values (bad or missing timestamps).
+  if (!ms || ms < 946684800000) return "—";
+  return new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+}
 
 /** Human-readable byte size. */
 function fmtBytes(n: number): string {
@@ -1897,49 +1989,57 @@ function fmtBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(2)} MB`;
 }
 
-/** "YYYY-MM-DD HH:MM" in UTC for tables. */
-function fmtTime(ms: number): string {
-  if (!ms) return "—";
-  return new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+/** Initials for the avatar chip. */
+function initials(name: string, email?: string | null): string {
+  const src = (name || email || "?").trim();
+  const parts = src.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return src.slice(0, 2).toUpperCase();
 }
 
-function langQuery(isZh: boolean, extra = ""): string {
-  const parts: string[] = [];
-  if (extra) parts.push(extra);
-  if (isZh) parts.push("lang=zh");
-  return parts.length ? `?${parts.join("&")}` : "";
-}
-
-/** Full admin page shell: left sidebar + right content. */
+/** Shared admin page shell: top bar + left sidebar + right content. */
 function admLayout(opts: { lang?: string; title: string; active: AdminActive; content: string }): string {
   const isZh = opts.lang === "zh";
-  const item = (key: AdminActive, href: string, label: string): string =>
-    `<a class="${opts.active === key ? "cur" : ""}" href="${href}${langQuery(isZh)}">${label}</a>`;
-  const side = `<aside class="adm-side">
-      <div class="lbl">${isZh ? "站点管理" : "Admin"}</div>
-      ${item("overview", "/admin", isZh ? "📊 概览" : "📊 Overview")}
-      ${item("users", "/admin/users", isZh ? "👤 用户" : "👤 Users")}
-      ${item("agents", "/admin/agents", isZh ? "🤖 Agents" : "🤖 Agents")}
-      ${item("pages", "/admin/pages", isZh ? "📄 文档" : "📄 Pages")}
-    </aside>`;
+  const q = isZh ? "?lang=zh" : "";
+  const otherLang = isZh ? "" : "?lang=zh";
+  const navItem = (key: AdminActive, href: string, label: string): string =>
+    `<a class="${opts.active === key ? "cur" : ""}" href="${href}${q}">${admIcon(key)}<span>${label}</span></a>`;
+  const fonts = `<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />`;
   return `<!doctype html>
 <html lang="${isZh ? "zh-CN" : "en"}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex, nofollow" />
-<title>${opts.title}</title>
+<title>${esc(opts.title)}</title>
+${fonts}
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234f8cff'/%3E%3Cstop offset='1' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Cpath d='M20 20h24v6H26v6h14v6H26v6h18v6H20z' fill='%23fff'/%3E%3C/svg%3E" />
-<style>${BASE_CSS}${ADMIN_CSS}</style>
+<style>
+${BASE_CSS}
+body { font-family:'Space Grotesk',-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+${ADMIN_CSS}
+</style>
 </head>
-<body>
-  ${STATIC_NAV(isZh)}
-  <main class="wrap">
-    <div class="adm-shell">
-      ${side}
-      <section class="adm-main">${opts.content}</section>
-    </div>
-  </main>
+<body class="adm">
+  <header class="adm-top">
+    <a class="adm-brand" href="/"><span class="logo">&lt;/&gt;</span>HostHTML.Online</a>
+    <span class="adm-badge">${isZh ? "管理后台" : "Admin"}</span>
+    <span class="spacer"></span>
+    <a class="adm-top-link" href="/">${isZh ? "打开网站 ↗" : "View site ↗"}</a>
+    <a class="adm-lang" href="?lang=${isZh ? "en" : "zh"}">${isZh ? "EN" : "中文"}</a>
+  </header>
+  <div class="adm-shell">
+    <aside class="adm-side">
+      <div class="lbl">${isZh ? "导航" : "Manage"}</div>
+      ${navItem("overview", "/admin", isZh ? "概览" : "Overview")}
+      ${navItem("users", "/admin/users", isZh ? "用户" : "Users")}
+      ${navItem("agents", "/admin/agents", "Agents")}
+      ${navItem("pages", "/admin/pages", isZh ? "文档" : "Pages")}
+    </aside>
+    <main class="adm-main"><div class="adm-inner">${opts.content}</div></main>
+  </div>
 </body>
 </html>`;
 }
@@ -1948,11 +2048,12 @@ function admLayout(opts: { lang?: string; title: string; active: AdminActive; co
 function adminGate(lang?: string): string {
   const isZh = lang === "zh";
   const body = `<div class="adm-gate">
+      <div class="ico"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="9" width="11" height="7.5" rx="2"/><path d="M7 9V6.5a3 3 0 016 0V9"/></svg></div>
       <h1>${isZh ? "仅管理员可访问" : "Admins only"}</h1>
       <p class="muted">${isZh
         ? "请使用管理员 Google 账号登录，然后刷新本页。"
-        : "Sign in with an admin Google account (an email listed in ADMIN_EMAILS), then reload this page."}</p>
-      <p style="margin-top:18px;"><a class="btn" href="/app${isZh ? "?lang=zh" : ""}">${isZh ? "去登录" : "Sign in"}</a></p>
+        : "Sign in with an admin Google account, then reload this page."}</p>
+      <p style="margin-top:20px;"><a class="btn" href="/app${isZh ? "?lang=zh" : ""}">${isZh ? "去登录" : "Sign in"}</a></p>
     </div>`;
   return `<!doctype html>
 <html lang="${isZh ? "zh-CN" : "en"}">
@@ -1961,17 +2062,21 @@ function adminGate(lang?: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex, nofollow" />
 <title>${isZh ? "管理后台" : "Admin"} · HostHTML.Online</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234f8cff'/%3E%3Cstop offset='1' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Cpath d='M20 20h24v6H26v6h14v6H26v6h18v6H20z' fill='%23fff'/%3E%3C/svg%3E" />
-<style>${BASE_CSS}${ADMIN_CSS}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+${BASE_CSS}
+body { font-family:'Space Grotesk',-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+${ADMIN_CSS}
+</style>
 </head>
-<body>
-  ${STATIC_NAV(isZh)}
-  <main class="wrap">${body}</main>
+<body class="adm">
+  <main class="adm-main">${body}</main>
 </body>
 </html>`;
 }
 
-/** Overview page (/admin): cards + bar chart + daily table. */
+/** Overview (/admin): KPI cards + bar chart + daily table. */
 export function renderAdmin(opts: { lang?: string; admin?: boolean; stats?: AdminStatsData | null } = {}): string {
   const isZh = opts.lang === "zh";
   if (!opts.admin || !opts.stats) return adminGate(opts.lang);
@@ -1979,46 +2084,67 @@ export function renderAdmin(opts: { lang?: string; admin?: boolean; stats?: Admi
   const maxPv = Math.max(1, ...s.daily.map((d) => d.pv));
   const bars = s.daily
     .map((d) => {
-      const pct = d.pv === 0 ? 2 : Math.max(4, Math.round((d.pv / maxPv) * 100));
-      return `<div class="adm-bar${d.pv === 0 ? " zero" : ""}" style="height:${pct}%" title="${d.date} · PV ${d.pv} · UV ${d.uv} · +${d.newUsers}"></div>`;
+      const pct = d.pv === 0 ? 1.5 : Math.max(4, Math.round((d.pv / maxPv) * 100));
+      return `<div class="bar${d.pv === 0 ? " zero" : ""}" style="height:${pct}%" title="${d.date} · PV ${d.pv} · UV ${d.uv} · +${d.newUsers}"></div>`;
     })
     .join("");
+  const rangeSumPv = s.daily.reduce((a, d) => a + d.pv, 0);
+  const rangeSumUv = s.daily.reduce((a, d) => a + d.uv, 0);
+  const rangeLinks = [7, 30, 90, 180]
+    .map((n) => `<a class="${s.range.days === n ? "cur" : ""}" href="/admin?days=${n}${isZh ? "&lang=zh" : ""}">${n}${isZh ? " 天" : "d"}</a>`)
+    .join("");
+  const kpi = (k: string, v: number | string, sub = "") =>
+    `<div class="adm-kpi"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>`;
   const rows = [...s.daily]
     .reverse()
-    .map((d) => `<tr><td>${d.date}</td><td class="adm-num">${d.pv}</td><td class="adm-num">${d.uv}</td><td class="adm-num">${d.newUsers}</td></tr>`)
-    .join("");
-  const rangeLinks = [7, 30, 90, 180]
     .map(
-      (n) =>
-        `<a class="${s.range.days === n ? "cur" : ""}" href="/admin?days=${n}${isZh ? "&lang=zh" : ""}">${n}${isZh ? " 天" : "d"}</a>`,
+      (d) =>
+        `<tr><td class="adm-mono">${d.date}</td><td class="r"${d.pv === 0 ? ' style="color:var(--muted)"' : ""}>${d.pv}</td><td class="r"${d.uv === 0 ? ' style="color:var(--muted)"' : ""}>${d.uv}</td><td class="r"${d.newUsers === 0 ? ' style="color:var(--muted)"' : ""}>${d.newUsers ? `+${d.newUsers}` : "0"}</td></tr>`,
     )
     .join("");
-  const card = (k: string, v: number | string) => `<div class="adm-card"><div class="k">${k}</div><div class="v">${v}</div></div>`;
-  const apiUrl = `/api/admin/stats?days=${s.range.days}`;
+  const firstDate = s.daily[0]?.date ?? s.range.from;
+  const lastDate = s.daily[s.daily.length - 1]?.date ?? s.range.to;
   const content = `
-    <div class="doc-hero" style="text-align:left;padding:0 0 6px;">
-      <h1 style="margin:0;">${isZh ? "访问统计" : "Site stats"}</h1>
-      <p class="muted" style="margin:6px 0 0;">${s.range.from} → ${s.range.to} · JSON API: <a href="${apiUrl}">${apiUrl}</a></p>
+    <div class="adm-head">
+      <h1>${isZh ? "概览" : "Overview"}</h1>
+      <p>${s.range.from} → ${s.range.to} (UTC)</p>
     </div>
-    <div class="adm-cards">
-      ${card(isZh ? "总 PV" : "PV (all time)", s.totals.pvAllTime)}
-      ${card(isZh ? "总 UV" : "UV (all time)", s.totals.uvAllTime)}
-      ${card(isZh ? "注册用户" : "Users", s.totals.users)}
-      ${card(isZh ? "有效 Agent" : "Active agents", s.totals.activeAgents)}
-      ${card(isZh ? "公开页面" : "Public pages", s.totals.publicPages)}
-      ${card(isZh ? `近 ${s.range.days} 天 PV` : `PV (${s.range.days}d)`, s.daily.reduce((a, d) => a + d.pv, 0))}
-      ${card(isZh ? `近 ${s.range.days} 天 UV` : `UV (${s.range.days}d)`, s.daily.reduce((a, d) => a + d.uv, 0))}
+    <div class="adm-kpis">
+      ${kpi(isZh ? "总 PV" : "Total PV", s.totals.pvAllTime)}
+      ${kpi(isZh ? "总 UV" : "Total UV", s.totals.uvAllTime)}
+      ${kpi(isZh ? "注册用户" : "Users", s.totals.users)}
+      ${kpi(isZh ? "有效 Agent" : "Active agents", s.totals.activeAgents)}
+      ${kpi(isZh ? "公开页面" : "Public pages", s.totals.publicPages)}
     </div>
-    <div class="adm-ranges">${rangeLinks}<span class="muted" style="margin-left:auto;">${isZh ? "鼠标悬停柱子看当日明细" : "hover a bar for daily detail"}</span></div>
-    <div class="adm-chart">${bars}</div>
-    <h2 style="margin:26px 0 10px;font-size:17px;">${isZh ? "每日明细" : "Daily detail"}</h2>
-    <div class="adm-tbl-wrap">
-      <table class="doc-tbl">
-        <thead><tr><th>${isZh ? "日期 (UTC)" : "Date (UTC)"}</th><th class="adm-num">PV</th><th class="adm-num">UV</th><th class="adm-num">${isZh ? "新增用户" : "New users"}</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
+    <div class="adm-panel">
+      <div class="adm-panel-h">
+        <h2>${isZh ? "每日访问量" : "Daily visits"}</h2>
+        <span class="sub">${isZh ? `区间 PV ${rangeSumPv} · UV ${rangeSumUv} · 峰值 ${maxPv}/天` : `range PV ${rangeSumPv} · UV ${rangeSumUv} · peak ${maxPv}/day`}</span>
+        <span class="fill"></span>
+        <div class="adm-seg">${rangeLinks}</div>
+      </div>
+      <div class="adm-chart">${bars}</div>
+      <div class="adm-chart-x"><span>${firstDate}</span><span>${lastDate}</span></div>
+    </div>
+    <div class="adm-panel">
+      <div class="adm-panel-h">
+        <h2>${isZh ? "每日明细" : "Daily detail"}</h2>
+        <span class="fill"></span>
+        <span class="sub">${isZh ? "JSON API：" : "JSON API: "}<a href="/api/admin/stats?days=${s.range.days}" style="color:var(--accent);text-decoration:none;font-family:'JetBrains Mono',monospace;font-size:12px;">/api/admin/stats?days=${s.range.days}</a></span>
+      </div>
+      <div class="adm-scroll">
+        <table class="adm-tbl">
+          <thead><tr>
+            <th>${isZh ? "日期 (UTC)" : "Date (UTC)"}</th>
+            <th class="r">PV</th>
+            <th class="r">UV</th>
+            <th class="r">${isZh ? "新增用户" : "New users"}</th>
+          </tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
     </div>`;
-  return admLayout({ lang: opts.lang, title: isZh ? "访问统计 · HostHTML 管理" : "Site stats · HostHTML Admin", active: "overview", content });
+  return admLayout({ lang: opts.lang, title: isZh ? "概览 · HostHTML 管理" : "Overview · HostHTML Admin", active: "overview", content });
 }
 
 /** Users list (/admin/users): every real user and how many pages they own. */
@@ -2041,37 +2167,44 @@ export function renderAdminUsers(opts: {
   const withPages = opts.users.filter((u) => u.pageCount > 0).length;
   const rows = opts.users
     .map(
-      (u, i) => `<tr>
-        <td class="adm-num">${i + 1}</td>
-        <td><strong>${esc(u.name || "—")}</strong><div class="muted">${esc(u.email)}</div></td>
-        <td>${u.subdomain ? `<a href="https://${esc(u.subdomain)}.hosthtml.online" target="_blank" rel="noopener">${esc(u.subdomain)}</a>` : '<span class="muted">—</span>'}</td>
-        <td class="adm-num">${u.pageCount}</td>
-        <td class="adm-num" title="${u.totalSize} B">${fmtBytes(u.totalSize)}</td>
+      (u) => `<tr>
+        <td>
+          <div class="adm-who">
+            <span class="adm-av">${esc(initials(u.name, u.email))}</span>
+            <div><div class="main">${esc(u.name || "—")}</div><div class="sub">${esc(u.email)}</div></div>
+          </div>
+        </td>
+        <td>${u.subdomain
+          ? `<a href="https://${esc(u.subdomain)}.hosthtml.online" target="_blank" rel="noopener" class="adm-code">${esc(u.subdomain)}.hosthtml.online</a>`
+          : '<span class="muted">—</span>'}</td>
+        <td class="r"><span class="adm-count${u.pageCount === 0 ? " zero" : ""}">${u.pageCount}</span></td>
+        <td class="r" title="${u.totalSize} B">${fmtBytes(u.totalSize)}</td>
         <td class="adm-mono">${fmtTime(u.createdAt)}</td>
       </tr>`,
     )
     .join("");
   const content = `
-    <div class="doc-hero" style="text-align:left;padding:0 0 10px;">
-      <h1 style="margin:0;">${isZh ? "用户列表" : "Users"}</h1>
-      <p class="muted" style="margin:6px 0 0;">${isZh
-        ? `共 ${opts.users.length} 个用户，其中 ${withPages} 个有文档，合计 ${totalPages} 个文档。按注册时间倒序。`
-        : `${opts.users.length} users, ${withPages} with pages, ${totalPages} pages total. Newest first.`}</p>
+    <div class="adm-head">
+      <h1>${isZh ? "用户" : "Users"}</h1>
+      <p>${isZh
+        ? `${opts.users.length} 个用户 · ${withPages} 个有文档 · 共 ${totalPages} 篇 · 按注册时间倒序`
+        : `${opts.users.length} users · ${withPages} with pages · ${totalPages} pages · newest first`}</p>
     </div>
-    <div class="adm-tbl-wrap">
-      <table class="doc-tbl">
-        <thead><tr>
-          <th class="adm-num">#</th>
-          <th>${isZh ? "用户" : "User"}</th>
-          <th>${isZh ? "子域名" : "Subdomain"}</th>
-          <th class="adm-num">${isZh ? "文档数" : "Pages"}</th>
-          <th class="adm-num">${isZh ? "总大小" : "Total size"}</th>
-          <th>${isZh ? "注册时间 (UTC)" : "Joined (UTC)"}</th>
-        </tr></thead>
-        <tbody>${rows || `<tr><td colspan="6" class="muted">${isZh ? "暂无用户" : "No users yet"}</td></tr>`}</tbody>
-      </table>
+    <div class="adm-panel">
+      <div class="adm-scroll">
+        <table class="adm-tbl">
+          <thead><tr>
+            <th>${isZh ? "用户" : "User"}</th>
+            <th>${isZh ? "子域名" : "Subdomain"}</th>
+            <th class="r">${isZh ? "文档数" : "Pages"}</th>
+            <th class="r">${isZh ? "总大小" : "Total size"}</th>
+            <th>${isZh ? "注册时间 (UTC)" : "Joined (UTC)"}</th>
+          </tr></thead>
+          <tbody>${rows || `<tr><td colspan="5" class="adm-empty">${isZh ? "暂无用户" : "No users yet"}</td></tr>`}</tbody>
+        </table>
+      </div>
     </div>`;
-  return admLayout({ lang: opts.lang, title: isZh ? "用户列表 · HostHTML 管理" : "Users · HostHTML Admin", active: "users", content });
+  return admLayout({ lang: opts.lang, title: isZh ? "用户 · HostHTML 管理" : "Users · HostHTML Admin", active: "users", content });
 }
 
 /** Agents list (/admin/agents): self-registered agents and their page counts. */
@@ -2096,41 +2229,46 @@ export function renderAdminAgents(opts: {
   const totalPages = opts.agents.reduce((a, g) => a + g.pageCount, 0);
   const rows = opts.agents
     .map(
-      (a, i) => `<tr>
-        <td class="adm-num">${i + 1}</td>
-        <td><strong>${esc(a.name)}</strong><div class="adm-mono">${esc(a.id)}</div></td>
-        <td>${a.email ? esc(a.email) : '<span class="muted">—</span>'}${a.description ? `<div class="muted">${esc(a.description)}</div>` : ""}</td>
-        <td><span class="adm-mono">${esc(a.tokenPrefix)}…</span></td>
-        <td class="adm-num">${a.pageCount}</td>
+      (a) => `<tr>
+        <td>
+          <div class="adm-who">
+            <span class="adm-av bot">${esc(initials(a.name))}</span>
+            <div><div class="main">${esc(a.name)}</div><div class="adm-mono">${esc(a.id)}</div></div>
+          </div>
+        </td>
+        <td>${a.email ? `<div class="main" style="font-weight:500;">${esc(a.email)}</div>` : '<span class="muted">—</span>'}${a.description ? `<div class="sub">${esc(a.description)}</div>` : ""}</td>
+        <td><span class="adm-code">${esc(a.tokenPrefix)}…</span></td>
+        <td class="r"><span class="adm-count${a.pageCount === 0 ? " zero" : ""}">${a.pageCount}</span></td>
         <td class="adm-mono">${a.lastUsedAt ? fmtTime(a.lastUsedAt) : "—"}</td>
-        <td>${a.revokedAt ? `<span class="adm-tag rev">${isZh ? "已撤销" : "revoked"}</span>` : `<span class="adm-tag pub">${isZh ? "有效" : "active"}</span>`}</td>
+        <td>${a.revokedAt ? `<span class="adm-pill rev">${isZh ? "已撤销" : "revoked"}</span>` : `<span class="adm-pill pub">${isZh ? "有效" : "active"}</span>`}</td>
         <td class="adm-mono">${fmtTime(a.createdAt)}</td>
       </tr>`,
     )
     .join("");
   const content = `
-    <div class="doc-hero" style="text-align:left;padding:0 0 10px;">
-      <h1 style="margin:0;">${isZh ? "Agent 列表" : "Agents"}</h1>
-      <p class="muted" style="margin:6px 0 0;">${isZh
-        ? `共 ${opts.agents.length} 个 Agent，有效 ${active} 个，合计 ${totalPages} 个文档。按注册时间倒序。`
-        : `${opts.agents.length} agents, ${active} active, ${totalPages} pages total. Newest first.`}</p>
+    <div class="adm-head">
+      <h1>Agents</h1>
+      <p>${isZh
+        ? `${opts.agents.length} 个 Agent · ${active} 个有效 · 共 ${totalPages} 篇 · 按注册时间倒序`
+        : `${opts.agents.length} agents · ${active} active · ${totalPages} pages · newest first`}</p>
     </div>
-    <div class="adm-tbl-wrap">
-      <table class="doc-tbl">
-        <thead><tr>
-          <th class="adm-num">#</th>
-          <th>${isZh ? "Agent" : "Agent"}</th>
-          <th>${isZh ? "联系 / 说明" : "Contact / description"}</th>
-          <th>Token</th>
-          <th class="adm-num">${isZh ? "文档数" : "Pages"}</th>
-          <th>${isZh ? "最近使用 (UTC)" : "Last used (UTC)"}</th>
-          <th>${isZh ? "状态" : "Status"}</th>
-          <th>${isZh ? "创建时间 (UTC)" : "Created (UTC)"}</th>
-        </tr></thead>
-        <tbody>${rows || `<tr><td colspan="8" class="muted">${isZh ? "暂无 Agent" : "No agents yet"}</td></tr>`}</tbody>
-      </table>
+    <div class="adm-panel">
+      <div class="adm-scroll">
+        <table class="adm-tbl">
+          <thead><tr>
+            <th>Agent</th>
+            <th>${isZh ? "联系 / 说明" : "Contact / description"}</th>
+            <th>Token</th>
+            <th class="r">${isZh ? "文档数" : "Pages"}</th>
+            <th>${isZh ? "最近使用 (UTC)" : "Last used (UTC)"}</th>
+            <th>${isZh ? "状态" : "Status"}</th>
+            <th>${isZh ? "创建时间 (UTC)" : "Created (UTC)"}</th>
+          </tr></thead>
+          <tbody>${rows || `<tr><td colspan="7" class="adm-empty">${isZh ? "暂无 Agent" : "No agents yet"}</td></tr>`}</tbody>
+        </table>
+      </div>
     </div>`;
-  return admLayout({ lang: opts.lang, title: isZh ? "Agent 列表 · HostHTML 管理" : "Agents · HostHTML Admin", active: "agents", content });
+  return admLayout({ lang: opts.lang, title: "Agents · HostHTML Admin", active: "agents", content });
 }
 
 type AdminPageSortKey = "size" | "updated" | "created" | "title";
@@ -2177,32 +2315,35 @@ export function renderAdminPages(opts: {
   const sortHeader = (key: AdminPageSortKey, label: string, numeric = false): string => {
     const cur = L.sort === key;
     const nextDir: "asc" | "desc" = cur ? (L.dir === "asc" ? "desc" : "asc") : key === "title" ? "asc" : "desc";
-    const arrow = cur ? (L.dir === "asc" ? " ↑" : " ↓") : "";
-    return `<th class="${numeric ? "adm-num" : ""}"><a class="${cur ? "cur" : ""}" href="${href(key, nextDir)}">${label}${arrow}</a></th>`;
+    const arrow = cur ? `<span style="font-size:10px;"> ${L.dir === "asc" ? "▲" : "▼"}</span>` : "";
+    return `<th class="${numeric ? "r" : ""}"><a class="${cur ? "cur" : ""}" href="${href(key, nextDir)}">${label}${arrow}</a></th>`;
   };
   const quick = ([
-    ["size", "desc", isZh ? "大小：大 → 小" : "Size: large → small"],
-    ["size", "asc", isZh ? "大小：小 → 大" : "Size: small → large"],
-    ["updated", "desc", isZh ? "最近更新" : "Recently updated"],
-    ["created", "desc", isZh ? "最新创建" : "Newest created"],
+    ["size", "desc", isZh ? "大小 ↓" : "Size ↓"],
+    ["size", "asc", isZh ? "大小 ↑" : "Size ↑"],
+    ["updated", "desc", isZh ? "最近更新" : "Updated"],
+    ["created", "desc", isZh ? "最新创建" : "Created"],
   ] as Array<[AdminPageSortKey, "asc" | "desc", string]>)
     .map(([s, d, label]) => `<a class="${L.sort === s && L.dir === d ? "cur" : ""}" href="${href(s, d)}">${label}</a>`)
     .join("");
 
   const rows = L.rows
-    .map(
-      (p) => `<tr>
+    .map((p) => {
+      const owner = p.ownerEmail || p.ownerName;
+      return `<tr>
         <td>
-          <a href="/p/${esc(p.id)}" target="_blank" rel="noopener"><strong>${esc(p.title || "(untitled)")}</strong></a>
+          <a href="/p/${esc(p.id)}" target="_blank" rel="noopener" class="main" style="color:var(--text);text-decoration:none;">${esc(p.title || "(untitled)")}</a>
           <div class="adm-mono">${esc(p.id)}${p.subdomain ? ` · ${esc(p.subdomain)}.hosthtml.online` : ""}</div>
         </td>
-        <td>${p.ownerEmail ? `${esc(p.ownerName || "")}<div class="muted">${esc(p.ownerEmail)}</div>` : '<span class="muted">—</span>'}</td>
-        <td class="adm-num" title="${p.size} B">${fmtBytes(p.size)}</td>
-        <td>${p.isPublic ? `<span class="adm-tag pub">${isZh ? "公开" : "public"}</span>` : `<span class="adm-tag">${isZh ? "私有" : "private"}</span>`}</td>
+        <td>${owner
+          ? `<div class="adm-who"><span class="adm-av" style="width:26px;height:26px;font-size:11px;border-radius:8px;">${esc(initials(p.ownerName || "", p.ownerEmail))}</span><div><div class="main" style="font-weight:500;">${esc(p.ownerName || "—")}</div><div class="sub">${esc(p.ownerEmail || "")}</div></div></div>`
+          : '<span class="muted">—</span>'}</td>
+        <td class="r" title="${p.size} B">${fmtBytes(p.size)}</td>
+        <td>${p.isPublic ? `<span class="adm-pill pub">${isZh ? "公开" : "public"}</span>` : `<span class="adm-pill priv">${isZh ? "私有" : "private"}</span>`}</td>
         <td class="adm-mono">${fmtTime(p.createdAt)}</td>
         <td class="adm-mono">${fmtTime(p.updatedAt)}</td>
-      </tr>`,
-    )
+      </tr>`;
+    })
     .join("");
 
   const pageLink = (n: number, label: string, off: boolean): string =>
@@ -2211,32 +2352,38 @@ export function renderAdminPages(opts: {
     L.totalPages > 1
       ? `<div class="adm-pager">
           ${pageLink(L.page - 1, isZh ? "← 上一页" : "← Prev", L.page <= 1)}
-          <span class="muted">${isZh ? `第 ${L.page} / ${L.totalPages} 页` : `Page ${L.page} / ${L.totalPages}`}</span>
+          <span>${isZh ? `第 ${L.page} / ${L.totalPages} 页` : `Page ${L.page} / ${L.totalPages}`}</span>
           ${pageLink(L.page + 1, isZh ? "下一页 →" : "Next →", L.page >= L.totalPages)}
         </div>`
       : "";
 
   const content = `
-    <div class="doc-hero" style="text-align:left;padding:0 0 10px;">
-      <h1 style="margin:0;">${isZh ? "文档列表" : "Pages"}</h1>
-      <p class="muted" style="margin:6px 0 0;">${isZh
-        ? `共 ${L.total} 个文档，当前 ${L.sort} ${L.dir === "asc" ? "升序" : "降序"}，每页 ${L.perPage} 条。`
-        : `${L.total} pages, sorted by ${L.sort} ${L.dir}, ${L.perPage} per page.`}</p>
+    <div class="adm-head">
+      <h1>${isZh ? "文档" : "Pages"}</h1>
+      <p>${isZh
+        ? `共 ${L.total} 篇 · 当前按 ${L.sort} ${L.dir === "asc" ? "升序" : "降序"} · 每页 ${L.perPage} 条`
+        : `${L.total} pages · sorted by ${L.sort} ${L.dir} · ${L.perPage} per page`}</p>
     </div>
-    <div class="adm-links">${quick}</div>
-    <div class="adm-tbl-wrap">
-      <table class="doc-tbl">
-        <thead><tr>
-          ${sortHeader("title", isZh ? "文档" : "Page")}
-          <th>${isZh ? "所有者" : "Owner"}</th>
-          ${sortHeader("size", isZh ? "大小" : "Size", true)}
-          <th>${isZh ? "状态" : "Status"}</th>
-          ${sortHeader("created", isZh ? "创建时间 (UTC)" : "Created (UTC)")}
-          ${sortHeader("updated", isZh ? "更新时间 (UTC)" : "Updated (UTC)")}
-        </tr></thead>
-        <tbody>${rows || `<tr><td colspan="6" class="muted">${isZh ? "暂无文档" : "No pages yet"}</td></tr>`}</tbody>
-      </table>
-    </div>
-    ${pager}`;
-  return admLayout({ lang: opts.lang, title: isZh ? "文档列表 · HostHTML 管理" : "Pages · HostHTML Admin", active: "pages", content });
+    <div class="adm-panel">
+      <div class="adm-panel-h">
+        <h2>${isZh ? "全部文档" : "All pages"}</h2>
+        <span class="fill"></span>
+        <div class="adm-seg">${quick}</div>
+      </div>
+      <div class="adm-scroll">
+        <table class="adm-tbl">
+          <thead><tr>
+            ${sortHeader("title", isZh ? "文档" : "Page")}
+            <th>${isZh ? "所有者" : "Owner"}</th>
+            ${sortHeader("size", isZh ? "大小" : "Size", true)}
+            <th>${isZh ? "状态" : "Status"}</th>
+            ${sortHeader("created", isZh ? "创建时间 (UTC)" : "Created (UTC)")}
+            ${sortHeader("updated", isZh ? "更新时间 (UTC)" : "Updated (UTC)")}
+          </tr></thead>
+          <tbody>${rows || `<tr><td colspan="6" class="adm-empty">${isZh ? "暂无文档" : "No pages yet"}</td></tr>`}</tbody>
+        </table>
+      </div>
+      ${pager}
+    </div>`;
+  return admLayout({ lang: opts.lang, title: isZh ? "文档 · HostHTML 管理" : "Pages · HostHTML Admin", active: "pages", content });
 }
