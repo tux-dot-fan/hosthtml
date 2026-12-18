@@ -10,9 +10,9 @@
     "predeploy": "node scripts/inline.mjs",
     "build": "npm run typecheck && npm run inline",
     "dev": "wrangler dev",
-    "deploy": "wrangler d1 migrations apply hosthtml-db --remote && wrangler deploy",
-    "db:migrate:local": "wrangler d1 migrations apply hosthtml-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply hosthtml-db --remote",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "tail": "wrangler tail",
     "typecheck": "tsc --noEmit"
   },
