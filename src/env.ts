@@ -12,4 +12,7 @@ export interface Env {
 
   // vars (from wrangler.toml [vars])
   GOOGLE_CLIENT_ID: string;
+
+  // secrets — protects GET /admin/stats (sent as x-admin-token header or ?key=)
+  ADMIN_TOKEN: string;
 }

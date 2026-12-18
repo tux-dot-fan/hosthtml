@@ -106,3 +106,17 @@ export const agent = sqliteTable(
   },
   (t) => [index("idx_agent_token_hash").on(t.tokenHash)],
 );
+
+// Pageview log for daily visit stats (PV/UV). See migrations/0007_add_pageview.sql.
+// Rows older than RETENTION_DAYS (src/lib/stats.ts) are pruned periodically.
+export const pageview = sqliteTable(
+  "pageview",
+  {
+    ts: integer("ts").notNull(),          // epoch ms of the request
+    date: text("date").notNull(),         // UTC date (YYYY-MM-DD)
+    visitor: text("visitor").notNull(),   // salted SHA-256 hex (truncated) of client IP
+    host: text("host").notNull(),         // request host
+    path: text("path").notNull(),         // request pathname
+  },
+  (t) => [index("idx_pageview_date").on(t.date), index("idx_pageview_date_visitor").on(t.date, t.visitor)],
+);

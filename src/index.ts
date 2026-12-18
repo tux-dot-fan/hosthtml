@@ -10,6 +10,7 @@ import { renderAbout, renderApp, renderContact, renderDocs, renderLanding, rende
 import { createKeysRouter } from "./routes/keys";
 import { createV1Api } from "./routes/v1";
 import { renderAuthMd, renderProtectedResourceMetadata } from "./authmd";
+import { getStats, isBotUserAgent, recordPageview } from "./lib/stats";
 
 type AppEnv = {
   Bindings: Env;
@@ -32,6 +33,40 @@ app.onError((err, c) => {
 app.use("*", async (c, next) => {
   c.set("auth", createAuth(c.env));
   await next();
+});
+
+// --- Pageview stats (fire-and-forget, after the response is ready) ---
+// Records HTML page renders only: GET, 2xx, text/html, non-bot UA.
+// Skips API, covers/assets, healthz, discovery and text/xml endpoints.
+const STAT_SKIP_PATHS = [
+  "/api/",
+  "/covers/",
+  "/healthz",
+  "/favicon",
+  "/sitemap.xml",
+  "/robots.txt",
+  "/llms.txt",
+  "/.well-known/",
+];
+
+app.use("*", async (c, next) => {
+  await next();
+  try {
+    const res = c.res;
+    if (!res || c.req.method !== "GET") return;
+    if (res.status < 200 || res.status >= 300) return;
+    const ct = res.headers.get("content-type") || "";
+    if (!ct.includes("text/html")) return;
+    const path = new URL(c.req.url).pathname;
+    if (STAT_SKIP_PATHS.some((p) => path.startsWith(p))) return;
+    const ua = c.req.header("user-agent") || "";
+    if (isBotUserAgent(ua)) return;
+    const ip = c.req.header("cf-connecting-ip") || "unknown";
+    const host = c.req.header("host") || "";
+    c.executionCtx.waitUntil(recordPageview(c.env, { ip, host, path }));
+  } catch {
+    // stats must never break a request
+  }
 });
 
 // --- Subdomain hosting: <sub>.hosthtml.online serves a user's page ---
@@ -259,6 +294,17 @@ app.get("/p/:id", async (c) => {
   }
   const html = (await getHtml(c.env, row.path)) ?? "<h1>(empty)</h1>";
   return c.html(html);
+});
+
+// --- Admin stats: daily visits (PV/UV) + user growth ---
+// Protected by the ADMIN_TOKEN secret: header `x-admin-token` or ?key=.
+app.get("/admin/stats", async (c) => {
+  const token = c.req.header("x-admin-token") || c.req.query("key") || "";
+  if (!c.env.ADMIN_TOKEN || !token || token !== c.env.ADMIN_TOKEN) {
+    return c.json({ error: "unauthorized" }, 401);
+  }
+  const days = Math.min(180, Math.max(1, parseInt(c.req.query("days") || "30", 10) || 30));
+  return c.json(await getStats(c.env, days));
 });
 
 // --- Agent / OAuth discovery (Auth.md + Protected Resource Metadata) ---
