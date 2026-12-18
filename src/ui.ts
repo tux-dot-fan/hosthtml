@@ -47,6 +47,9 @@ const I18N = {
     apiKeyLast: "Last used",
     apiKeyNever: "never",
     apiKeyRevokeConfirm: "Revoke this token? Scripts using it will stop working immediately.",
+    // In-page dialogs (replace native confirm/prompt).
+    dlgCancel: "Cancel", dlgDelete: "Delete", dlgCreate: "Create",
+    dlgBlankTitle: "New blank page", dlgTitlePh: "e.g. My landing page",
   },
   zh: {
     loginTitle: "登录", loginSub: "使用 Google 登录，托管和管理你的 HTML 页面。",
@@ -86,6 +89,9 @@ const I18N = {
     apiKeyLast: "最近使用",
     apiKeyNever: "从未使用",
     apiKeyRevokeConfirm: "撤销该 Token？所有使用它的脚本将立即失效。",
+    // In-page dialogs.
+    dlgCancel: "取消", dlgDelete: "删除", dlgCreate: "创建",
+    dlgBlankTitle: "新建空白页", dlgTitlePh: "例如：我的落地页",
   },
 }[LANG];
 const t = I18N;
@@ -172,6 +178,79 @@ function toast(msg) {
   toastEl.classList.add("show");
   clearTimeout(toast.__t);
   toast.__t = setTimeout(() => toastEl.classList.remove("show"), 2600);
+}
+
+// --- In-page dialogs (replace native confirm/prompt) ---
+// uiConfirm(message, opts)  -> Promise<boolean>
+// uiPrompt({title, message, placeholder, okText, ...}) -> Promise<string|null>
+// Both animate in/out, close on Escape / backdrop click, support Enter to
+// confirm, and focus the input (prompt) or the OK button (confirm).
+function buildDialog(opts) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.className = "dlg-overlay";
+    const panel = document.createElement("div");
+    panel.className = "dlg";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    if (opts.title) panel.innerHTML += \`<div class="dlg-title">\${escapeHtml(opts.title)}</div>\`;
+    if (opts.message) panel.innerHTML += \`<div class="dlg-msg">\${escapeHtml(opts.message)}</div>\`;
+    let input = null;
+    if (opts.input) {
+      input = document.createElement("input");
+      input.className = "dlg-input";
+      input.placeholder = opts.placeholder || "";
+      input.maxLength = opts.maxLength || 80;
+      input.addEventListener("input", () => input.classList.remove("dlg-input-err"));
+      panel.appendChild(input);
+    }
+    const actions = document.createElement("div");
+    actions.className = "dlg-actions";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.className = "dlg-btn";
+    cancelBtn.textContent = opts.cancelText || "Cancel";
+    const okBtn = document.createElement("button");
+    okBtn.className = "dlg-btn dlg-btn-ok" + (opts.danger ? " dlg-btn-danger" : "");
+    okBtn.textContent = opts.okText || "OK";
+    actions.append(cancelBtn, okBtn);
+    panel.appendChild(actions);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+
+    const cancelValue = opts.input ? null : false;
+    const done = (value) => {
+      overlay.classList.add("closing");
+      setTimeout(() => overlay.remove(), 160);
+      document.removeEventListener("keydown", onKey);
+      resolve(value);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") done(cancelValue);
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); okBtn.click(); }
+    };
+    document.addEventListener("keydown", onKey);
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) done(cancelValue); });
+    cancelBtn.onclick = () => done(cancelValue);
+    okBtn.onclick = () => {
+      if (opts.input) {
+        const v = input.value.trim();
+        if (!v) { input.classList.add("dlg-input-err"); input.focus(); return; }
+        done(v);
+      } else done(true);
+    };
+    requestAnimationFrame(() => {
+      overlay.classList.add("open");
+      (input || okBtn).focus();
+    });
+  });
+}
+
+function uiConfirm(message, opts = {}) {
+  return buildDialog({ message, ...opts });
+}
+
+function uiPrompt(opts = {}) {
+  return buildDialog({ input: true, ...opts });
 }
 
 async function signInWith(provider) {
@@ -363,7 +442,7 @@ async function loadApiTokens() {
   };
   document.querySelectorAll("#pf-key-list .del").forEach((b) => {
     b.onclick = async () => {
-      if (!confirm(t.apiKeyRevokeConfirm)) return;
+      if (!(await uiConfirm(t.apiKeyRevokeConfirm, { danger: true, okText: t.apiKeyRevoke, cancelText: t.dlgCancel }))) return;
       try {
         await api(\`/api/keys/\${b.dataset.id}\`, { method: "DELETE" });
         toast(t.apiKeyRevoked);
@@ -459,7 +538,7 @@ async function loadPages() {
     });
     list.querySelectorAll(".del").forEach((b) => {
       b.onclick = async () => {
-        if (!confirm(t.delConfirm)) return;
+        if (!(await uiConfirm(t.delConfirm, { danger: true, okText: t.dlgDelete, cancelText: t.dlgCancel }))) return;
         try {
           await api(\`/api/pages/\${b.dataset.id}\`, { method: "DELETE" });
           toast(LANG === "zh" ? "已删除" : "Deleted");
@@ -514,7 +593,13 @@ function uploadPage() {
 
 // Create a blank page and open the editor.
 async function blankPage() {
-  const title = prompt(t.noTitle);
+  const title = await uiPrompt({
+    title: t.dlgBlankTitle,
+    message: t.noTitle,
+    placeholder: t.dlgTitlePh,
+    okText: t.dlgCreate,
+    cancelText: t.dlgCancel,
+  });
   if (!title) return;
   try {
     const { page } = await api("/api/pages", {
@@ -885,6 +970,25 @@ const BASE_CSS = `
   .login-box { max-width: 380px; margin: 40px auto; }
   .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #161b22; color: #e6edf3; padding: 12px 20px; border-radius: 10px; font-size: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.4); display: none; z-index: 100; }
   .toast.show { display: block; }
+  /* in-page dialogs (replace native confirm/prompt) */
+  .dlg-overlay { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,.45); backdrop-filter: blur(2px); opacity: 0; transition: opacity .16s ease; }
+  .dlg-overlay.open { opacity: 1; }
+  .dlg-overlay.closing { opacity: 0; }
+  .dlg { width: 100%; max-width: 400px; background: var(--bg-elev); border: 1px solid var(--border); border-radius: 14px; padding: 22px; box-shadow: 0 16px 48px rgba(0,0,0,.25); transform: translateY(8px) scale(.97); transition: transform .16s ease; }
+  .dlg-overlay.open .dlg { transform: translateY(0) scale(1); }
+  .dlg-title { font-weight: 650; font-size: 16px; margin-bottom: 6px; color: var(--text); }
+  .dlg-msg { color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .dlg-input { width: 100%; box-sizing: border-box; margin-top: 12px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 14px; }
+  .dlg-input:focus { outline: none; border-color: var(--accent); }
+  .dlg-input.dlg-input-err { border-color: #ef4444; }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .dlg-btn { padding: 9px 16px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-elev); color: var(--text); font-size: 14px; cursor: pointer; transition: background .12s, border-color .12s, filter .12s; }
+  .dlg-btn:hover { background: var(--bg-soft); }
+  .dlg-btn-ok { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 550; }
+  .dlg-btn-ok:hover { background: var(--accent); filter: brightness(1.08); }
+  .dlg-btn-danger { background: #ef4444; border-color: #ef4444; }
+  .dlg-btn-danger:hover { background: #ef4444; filter: brightness(1.08); }
+  @media (prefers-reduced-motion: reduce) { .dlg-overlay, .dlg, .dlg-btn { transition: none; } }
   .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin-top: 30px; }
   .feature { border: 1px solid var(--border); border-radius: 14px; padding: 22px; background: var(--bg-elev); }
   .feature h3 { margin: 0 0 8px; font-size: 17px; }
