@@ -6,7 +6,10 @@ import { createApi } from "./routes/api";
 import { getDb } from "./db";
 import * as schema from "./db/schema";
 import { getCover, getHtml } from "./lib/storage";
-import { renderApp, renderLanding, renderProfile, SITE_URL, type PublicPage } from "./ui";
+import { renderAbout, renderApp, renderContact, renderDocs, renderLanding, renderProfile, SITE_URL, type PublicPage } from "./ui";
+import { createKeysRouter } from "./routes/keys";
+import { createV1Api } from "./routes/v1";
+import { renderAuthMd, renderProtectedResourceMetadata } from "./authmd";
 
 type AppEnv = {
   Bindings: Env;
@@ -65,61 +68,79 @@ async function renderUserProfile(c: import("hono").Context<AppEnv>, subdomain: s
 }
 
 app.use("*", async (c, next) => {
-  const host = c.req.header("host") || "";
-  if (!host.endsWith(".hosthtml.online")) return next(); // bare domain — normal routes
-  const prefix = host.slice(0, -".hosthtml.online".length);
-  if (!prefix) return next();
+  try {
+    const host = c.req.header("host") || "";
+    if (!host.endsWith(".hosthtml.online")) return next(); // bare domain — normal routes
+    const prefix = host.slice(0, -".hosthtml.online".length);
+    if (!prefix) return next();
 
-  const db = getDb(c.env);
-  const url = new URL(c.req.url);
-  const path = url.pathname;
+    const db = getDb(c.env);
+    const url = new URL(c.req.url);
+    const path = url.pathname;
 
-  // 1) A page-level subdomain: <pageSub>.hosthtml.online serves that page.
-  const pageRow = await db.select().from(schema.page).where(eq(schema.page.subdomain, prefix)).get();
-  if (pageRow && pageRow.isPublic) {
-    const html = (await getHtml(c.env, pageRow.path)) ?? "<h1>(empty)</h1>";
-    return c.html(html);
-  }
-
-  // 2) A user-level subdomain: <userSub>.hosthtml.online.
-  //    - "/" -> the user's profile page
-  //    - "/<slug>" -> that user's page with the given slug
-  const userRow = await db.select().from(schema.user).where(eq(schema.user.subdomain, prefix)).get();
-  if (userRow) {
-    if (path === "/" || path === "") {
-      const prof = await renderUserProfile(c, prefix);
-      if (prof) return prof;
+    // 0) Assets + covers + API + discovery never belong to a subdomain page.
+    //    Let them fall through to the main routes so e.g. /covers/:id works.
+    if (
+      path === "/covers/" ||
+      path.startsWith("/covers/") ||
+      path.startsWith("/api/") ||
+      path === "/healthz" ||
+      path === "/auth.md" ||
+      path.startsWith("/.well-known/")
+    ) {
+      return next();
     }
-    // A /p/:id path under a user subdomain.
-    const pMatch = path.match(/^\/p\/([^/]+)/);
-    if (pMatch) {
-      const pid = pMatch[1];
-      const pp = await db.select().from(schema.page).where(eq(schema.page.id, pid)).get();
-      if (pp && pp.userId === userRow.id && pp.isPublic) {
-        const html = (await getHtml(c.env, pp.path)) ?? "<h1>(empty)</h1>";
-        return c.html(html);
+
+    // 1) A page-level subdomain: <pageSub>.hosthtml.online serves that page.
+    const pageRow = await db.select().from(schema.page).where(eq(schema.page.subdomain, prefix)).get();
+    if (pageRow && pageRow.isPublic) {
+      const html = (await getHtml(c.env, pageRow.path)) ?? "<h1>(empty)</h1>";
+      return c.html(html);
+    }
+
+    // 2) A user-level subdomain: <userSub>.hosthtml.online.
+    //    - "/" -> the user's profile page
+    //    - "/<slug>" -> that user's page with the given slug
+    const userRow = await db.select().from(schema.user).where(eq(schema.user.subdomain, prefix)).get();
+    if (userRow) {
+      if (path === "/" || path === "") {
+        const prof = await renderUserProfile(c, prefix);
+        if (prof) return prof;
+      }
+      // A /p/:id path under a user subdomain.
+      const pMatch = path.match(/^\/p\/([^/]+)/);
+      if (pMatch) {
+        const pid = pMatch[1];
+        const pp = await db.select().from(schema.page).where(eq(schema.page.id, pid)).get();
+        if (pp && pp.userId === userRow.id && pp.isPublic) {
+          const html = (await getHtml(c.env, pp.path)) ?? "<h1>(empty)</h1>";
+          return c.html(html);
+        }
+      }
+      // Try a page under this user by slug (or by its own page subdomain).
+      const slugPath = decodeURIComponent(path.replace(/^\//, "").replace(/\/$/, ""));
+      if (slugPath && !slugPath.startsWith("p/")) {
+        const userPages = await db
+          .select()
+          .from(schema.page)
+          .where(eq(schema.page.userId, userRow.id))
+          .all();
+        // Match by slug OR by the page's own subdomain, any public page.
+        const match = userPages.find(
+          (p) => p.isPublic && (p.slug === slugPath || p.subdomain === slugPath),
+        );
+        if (match) {
+          const html = (await getHtml(c.env, match.path)) ?? "<h1>(empty)</h1>";
+          return c.html(html);
+        }
       }
     }
-    // Try a page under this user by slug (or by its own page subdomain).
-    const slugPath = decodeURIComponent(path.replace(/^\//, "").replace(/\/$/, ""));
-    if (slugPath && !slugPath.startsWith("p/")) {
-      const userPages = await db
-        .select()
-        .from(schema.page)
-        .where(eq(schema.page.userId, userRow.id))
-        .all();
-      // Match by slug OR by the page's own subdomain, any public page.
-      const match = userPages.find(
-        (p) => p.isPublic && (p.slug === slugPath || p.subdomain === slugPath),
-      );
-      if (match) {
-        const html = (await getHtml(c.env, match.path)) ?? "<h1>(empty)</h1>";
-        return c.html(html);
-      }
-    }
-  }
 
-  return c.html(notFoundHtml(), 404);
+    return c.html(notFoundHtml(), 404);
+  } catch (e) {
+    console.error("[subdomain mw error]", e);
+    return c.json({ error: "subdomain_mw", message: e instanceof Error ? e.message : String(e), stack: e instanceof Error ? e.stack : undefined }, 500);
+  }
 });
 
 // --- Health check ---
@@ -142,6 +163,10 @@ app.all("/api/auth/*", async (c) => c.get("auth").handler(c.req.raw));
 
 // --- App API ---
 app.route("/api", createApi((env) => createAuth(env)));
+// API key management (session auth, mounted under /api/keys/*).
+app.route("/api", createKeysRouter((env) => createAuth(env)));
+// Public REST API (Bearer-token auth, mounted under /api/v1/*).
+app.route("/api/v1", createV1Api());
 
 // --- Pages ---
 // Home: render the landing page plus a paginated list of public pages.
@@ -193,6 +218,16 @@ app.get("/app", (c) => c.html(renderApp({ path: "/app", lang: c.req.query("lang"
 app.get("/app/editor", (c) => c.html(renderApp({ path: "/app/editor", lang: c.req.query("lang") === "zh" ? "zh" : "en" })));
 app.get("/profile", (c) => c.html(renderApp({ path: "/profile", lang: c.req.query("lang") === "zh" ? "zh" : "en" })));
 
+// --- API docs (public) ---
+app.get("/docs", (c) => c.html(renderDocs({ lang: c.req.query("lang") === "zh" ? "zh" : "en" })));
+app.get("/docs/", (c) => c.redirect("/docs", 301));
+
+// --- About & Contact (public, bilingual) ---
+app.get("/about", (c) => c.html(renderAbout({ lang: c.req.query("lang") === "zh" ? "zh" : "en" })));
+app.get("/about/", (c) => c.redirect("/about", 301));
+app.get("/contact", (c) => c.html(renderContact({ lang: c.req.query("lang") === "zh" ? "zh" : "en" })));
+app.get("/contact/", (c) => c.redirect("/contact", 301));
+
 // --- Cover image: served from R2 (page id -> its cover). ---
 app.get("/covers/:id", async (c) => {
   const id = c.req.param("id");
@@ -226,13 +261,31 @@ app.get("/p/:id", async (c) => {
   return c.html(html);
 });
 
+// --- Agent / OAuth discovery (Auth.md + Protected Resource Metadata) ---
+
+// RFC 9728 OAuth Protected Resource Metadata describing /api/v1.
+app.get("/.well-known/oauth-protected-resource", (c) =>
+  c.json(renderProtectedResourceMetadata(), 200, {
+    "Content-Type": "application/json",
+    "Cache-Control": "public, max-age=3600",
+  }),
+);
+
+// Auth.md: self-contained agent registration & authentication doc.
+app.get("/auth.md", (c) =>
+  c.body(renderAuthMd(), 200, {
+    "Content-Type": "text/markdown; charset=utf-8",
+    "Cache-Control": "public, max-age=3600",
+  }),
+);
+
 // --- SEO static resources ---
 
 // sitemap.xml: home + all public pages (discovered from D1 at request time).
 app.get("/sitemap.xml", async (c) => {
   const db = getDb(c.env);
   const rows = await db.select().from(schema.page).where(eq(schema.page.isPublic, true)).all();
-  const urls: string[] = [`${SITE_URL}/`];
+  const urls: string[] = [`${SITE_URL}/`, `${SITE_URL}/docs`, `${SITE_URL}/about`, `${SITE_URL}/contact`, `${SITE_URL}/auth.md`];
   for (const r of rows) {
     urls.push(
       `<url><loc>${SITE_URL}/p/${r.id}</loc><lastmod>${new Date(r.updatedAt).toISOString()}</lastmod><changefreq>monthly</changefreq></url>`,
@@ -269,9 +322,11 @@ app.get("/llms.txt", (c) => {
 ## Pages
 - [Home](https://hosthtml.online/): The HostHTML landing page. Free HTML hosting, editor and sharing. No server setup.
 - [App](https://hosthtml.online/app): Sign in with Google to create, edit, publish or privatize your hosted HTML pages.
+- [API Docs](https://hosthtml.online/docs): REST API for programmatic page management (Bearer-token auth at /api/v1/*).
 
 ## How it works
 HostHTML lets you upload HTML content and host it at a public URL (/p/:id). Pages can be public or private. No server configuration required.
+Programmatic access is available at /api/v1/* with a Bearer token created from the profile page.
 
 _This file is intended for LLMs / AI agents._
 `;

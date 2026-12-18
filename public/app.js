@@ -23,8 +23,26 @@ const I18N = {
     coverReady: "Cover ready — save to apply 🖼", copied: "Link copied 📋",
     pubNotYet: " (not public — will be accessible after publishing)",
     saved: "Saved 💾", saveFailed: "Save failed: ", loadFailed: "Error loading page: ",
+    subTakenMsg: "That URL is already taken. Try a different one.",
     uploadTooBig: "File too big (limit 2MB)", uploaded: "Uploaded, opening editor ✏️", uploadFailed: "Upload failed: ",
     coverFailed: "Cover processing failed: ", saveCoverErr: "Cover ready",
+    // API keys (profile page).
+    apiKeysTitle: "API Keys",
+    apiKeysSub: "Personal-access tokens for the HostHTML REST API (Bearer auth). Use them from scripts, CLIs or CI.",
+    apiKeyNamePh: "e.g. My CLI",
+    apiKeyCreate: "Generate",
+    apiKeyEmpty: "No tokens yet — generate one to use the REST API.",
+    apiKeyRevoke: "Revoke",
+    apiKeyRevoked: "Token revoked",
+    apiKeyNewTitle: "Your new API key",
+    apiKeyNewWarn: "Copy this key now — for security, we never store the raw value and won't show it again.",
+    apiKeyCopy: "Copy key",
+    apiKeyCopied: "Key copied 📋",
+    apiKeyCreated: "Token created",
+    apiKeyRename: "Created",
+    apiKeyLast: "Last used",
+    apiKeyNever: "never",
+    apiKeyRevokeConfirm: "Revoke this token? Scripts using it will stop working immediately.",
   },
   zh: {
     loginTitle: "登录", loginSub: "使用 Google 登录，托管和管理你的 HTML 页面。",
@@ -44,8 +62,26 @@ const I18N = {
     coverReady: "封面已就绪，保存后生效 🖼", copied: "已复制链接 📋",
     pubNotYet: "（未公开，发布后才可访问）",
     saved: "已保存 💾", saveFailed: "保存失败：", loadFailed: "页面加载失败：",
+    subTakenMsg: "这个网址已被占用，请换一个试试。",
     uploadTooBig: "文件太大（上限 2MB）", uploaded: "已上传，打开编辑器 ✏️", uploadFailed: "上传失败：",
     coverFailed: "封面处理失败：", saveCoverErr: "封面已就绪",
+    // API keys.
+    apiKeysTitle: "API Keys",
+    apiKeysSub: "用于 HostHTML REST API 的 Bearer Token。可以在脚本、CLI 或 CI 中使用。",
+    apiKeyNamePh: "例如：我的 CLI",
+    apiKeyCreate: "生成",
+    apiKeyEmpty: "还没有 Token。生成一个以使用 REST API。",
+    apiKeyRevoke: "撤销",
+    apiKeyRevoked: "Token 已撤销",
+    apiKeyNewTitle: "你的新 API Key",
+    apiKeyNewWarn: "请立即复制该 Key。出于安全考虑，原值不会被保存，关闭后无法再次查看。",
+    apiKeyCopy: "复制 Key",
+    apiKeyCopied: "Key 已复制 📋",
+    apiKeyCreated: "已创建 Token",
+    apiKeyRename: "创建于",
+    apiKeyLast: "最近使用",
+    apiKeyNever: "从未使用",
+    apiKeyRevokeConfirm: "撤销该 Token？所有使用它的脚本将立即失效。",
   },
 }[LANG];
 const t = I18N;
@@ -229,6 +265,11 @@ async function renderProfilePage() {
     <section style="margin-top:24px;">
       <h3 style="margin:0 0 12px;">${t.profilePublicTitle}</h3>
       <div id="pf-pages"><p class="muted">${t.loading}</p></div>
+    </section>
+    <section style="margin-top:24px;">
+      <h3 style="margin:0 0 6px;">🔑 ${t.apiKeysTitle}</h3>
+      <p class="muted" style="margin:0 0 12px;">${t.apiKeysSub}</p>
+      <div id="pf-keys" class="card" style="display:flex;flex-direction:column;gap:12px;"><p class="muted">${t.loading}</p></div>
     </section>`;
   document.getElementById("pf-back").onclick = () => { location.href = "/app" + (LANG === "zh" ? "?lang=zh" : ""); };
   document.getElementById("pf-save").onclick = async () => {
@@ -260,13 +301,87 @@ async function renderProfilePage() {
     const list = document.getElementById("pf-page-list");
     list.innerHTML = pub.map((p) => `
       <li class="my-card">
-        <div class="my-card-cover" ${p.cover ? `style="background-image:url('/covers/${p.id}')"` : ""}>${p.cover ? "" : '<span class="my-card-cover-ph">&lt;/&gt;</span>'}</div>
+        <div class="my-card-cover" ${p.cover ? `style="background-image:url('https://hosthtml.online/covers/${p.id}')"` : ""}>${p.cover ? "" : '<span class="my-card-cover-ph">&lt;/&gt;</span>'}</div>
         <div class="my-card-body">
           <div class="my-card-title">${escapeHtml(p.title)}</div>
           <div class="my-card-meta">${fmtSize(p.size)} · ${new Date(p.updatedAt).toLocaleString()}</div>
         </div>
       </li>`).join("");
   } catch (e) {}
+  loadApiTokens();
+}
+
+// --- API keys section (profile page) ---
+async function loadApiTokens() {
+  const box = document.getElementById("pf-keys");
+  if (!box) return;
+  let tokens = [];
+  try {
+    const res = await api("/api/keys", { timeout: 15000 });
+    tokens = res.tokens || [];
+  } catch (err) {
+    box.innerHTML = `<p style="color:#ef4444;">${t.error} ${escapeHtml(err.message)}</p>`;
+    return;
+  }
+  const list = tokens.length
+    ? `<ul class="pages" id="pf-key-list" style="grid-template-columns:1fr;">${tokens.map((k) => `
+        <li class="my-card">
+          <div class="my-card-body">
+            <div class="my-card-top">
+              <span class="my-card-title" style="font-family:ui-monospace,monospace;font-size:14px;">${escapeHtml(k.name)}</span>
+              <span class="vis pub" style="font-family:ui-monospace,monospace;font-size:11px;">${escapeHtml(k.prefix)}…</span>
+            </div>
+            <div class="my-card-meta" style="font-size:11.5px;">${t.apiKeyRename}: ${new Date(k.createdAt).toLocaleString()} · ${t.apiKeyLast}: ${k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString() : t.apiKeyNever}</div>
+            <div class="page-actions">
+              <button class="del" data-id="${k.id}">${t.apiKeyRevoke}</button>
+            </div>
+          </div>
+        </li>`).join("")}</ul>`
+    : `<p class="muted">${t.apiKeyEmpty}</p>`;
+  box.innerHTML = `
+    <div class="row" style="gap:8px;">
+      <input id="key-name" placeholder="${t.apiKeyNamePh}" style="flex:1;" maxlength="60" />
+      <button id="key-create" class="btn" style="padding:9px 16px;">${t.apiKeyCreate}</button>
+    </div>
+    <div id="key-new" style="display:none;background:rgba(79,140,255,.08);border:1px solid rgba(79,140,255,.35);border-radius:10px;padding:12px 14px;"></div>
+    <div id="key-list-wrap">${list}</div>`;
+  document.getElementById("key-create").onclick = async () => {
+    const name = (document.getElementById("key-name").value || "").trim();
+    try {
+      const res = await api("/api/keys", { method: "POST", body: JSON.stringify({ name }) });
+      toast(t.apiKeyCreated);
+      document.getElementById("key-name").value = "";
+      showNewKey(res.token.key, res.token.name, res.token.prefix);
+      loadApiTokens();
+    } catch (err) {
+      toast(t.error + err.message);
+    }
+  };
+  document.querySelectorAll("#pf-key-list .del").forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(t.apiKeyRevokeConfirm)) return;
+      try {
+        await api(`/api/keys/${b.dataset.id}`, { method: "DELETE" });
+        toast(t.apiKeyRevoked);
+        loadApiTokens();
+      } catch (err) { toast(t.error + err.message); }
+    };
+  });
+}
+
+function showNewKey(raw, name, prefix) {
+  const el = document.getElementById("key-new");
+  if (!el) return;
+  el.style.display = "";
+  el.innerHTML = `
+    <div style="font-weight:600;margin-bottom:6px;">🔐 ${t.apiKeyNewTitle} <span class="muted" style="font-family:ui-monospace,monospace;font-size:12px;">(${escapeHtml(name)})</span></div>
+    <div style="font-size:12px;color:#ef4444;margin-bottom:8px;">⚠ ${t.apiKeyNewWarn}</div>
+    <div class="row" style="gap:8px;">
+      <input id="key-raw" readonly value="${escapeHtml(raw)}" style="flex:1;font-family:ui-monospace,monospace;font-size:12.5px;" onfocus="this.select()" />
+      <button id="key-raw-copy" class="btn" style="padding:8px 14px;">${t.apiKeyCopy}</button>
+    </div>
+    <div class="muted" style="margin-top:6px;font-size:11.5px;">Prefix <code>${escapeHtml(prefix)}…</code></div>`;
+  document.getElementById("key-raw-copy").onclick = () => copyText(raw, t.apiKeyCopied);
 }
 
 async function loadPages() {
@@ -292,7 +407,7 @@ async function loadPages() {
               : window.location.origin + "/p/" + p.id;
           return `
         <li class="my-card">
-          <div class="my-card-cover" ${p.cover ? `style="background-image:url('/covers/${p.id}')"` : ""}>${p.cover ? "" : '<span class="my-card-cover-ph">&lt;/&gt;</span>'}</div>
+          <div class="my-card-cover" ${p.cover ? `style="background-image:url('https://hosthtml.online/covers/${p.id}')"` : ""}>${p.cover ? "" : '<span class="my-card-cover-ph">&lt;/&gt;</span>'}</div>
           <div class="my-card-body">
             <div class="my-card-top">
               <a href="#" data-id="${p.id}" class="my-card-title" title="${escapeHtml(p.title)}">${escapeHtml(p.title) || "(untitled)"}</a>
@@ -441,7 +556,7 @@ async function renderEditor(pageId) {
       </div>
       <div class="muted" style="margin-bottom:12px; display:flex; align-items:center; gap:12px;">
         <span>${t.coverLabel}：</span>
-        <img id="ed-cover-preview" style="width:120px; height:68px; object-fit:cover; border-radius:8px; border:1px solid var(--border); ${page.cover ? "" : "display:none;"}" src="/covers/${page.id}" alt="" />
+        <img id="ed-cover-preview" style="width:120px; height:68px; object-fit:cover; border-radius:8px; border:1px solid var(--border); ${page.cover ? "" : "display:none;"}" src="https://hosthtml.online/covers/${page.id}" alt="" />
         <button id="ed-cover-pick" style="padding:5px 11px; font-size:12.5px; border-radius:7px; border:1px solid var(--border); background:transparent; color:var(--text); cursor:pointer;">${t.coverUpload}</button>
         <button id="ed-cover-remove" style="padding:5px 11px; font-size:12.5px; border-radius:7px; border:1px solid var(--border); background:transparent; color:#f85149; cursor:pointer; ${page.cover ? "" : "display:none;"}">${t.coverRemove}</button>
       </div>
@@ -503,7 +618,11 @@ async function renderEditor(pageId) {
       await api(`/api/pages/${pageId}`, { method: "PUT", body: JSON.stringify(payload), timeout: 60000 });
       toast(t.saved);
       coverDataUrl = null;
-    } catch (err) { toast(t.saveFailed + err.message); }
+    } catch (err) {
+      // 409 subdomain_taken → friendly message.
+      if (err.status === 409 && /subdomain_taken/.test(String(err.message))) toast(t.subTakenMsg);
+      else toast(t.saveFailed + err.message);
+    }
   };
   document.getElementById("ed-open").onclick = () => { location.href = "/p/" + pageId; };
   document.getElementById("ed-back").onclick = () => { location.href = "/app" + (LANG === "zh" ? "?lang=zh" : ""); };

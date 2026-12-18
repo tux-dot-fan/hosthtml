@@ -34,12 +34,14 @@ bucket_name = "hosthtml"   # run: wrangler r2 bucket create hosthtml
 pattern = "hosthtml.online"
 custom_domain = true
 
-# Wildcard subdomains cannot be Custom Domains — they use a plain Route. This
-# requires a wildcard DNS record (CNAME * -> worker) on hosthtml.online.
-# Any subdomain then hits the worker, which resolves <sub>.hosthtml.online to
-# a user page by its `subdomain` field.
+# Wildcard subdomains cannot be Custom Domains — they must use a plain Route.
+# IMPORTANT: the pattern MUST include the trailing `/*` path wildcard. Without it
+# (e.g. `*.hosthtml.online`), Cloudflare fails to hand requests to the Worker and
+# returns 522 (it tries to back-origin to the DNS record instead of running the
+# Worker). With `*.hosthtml.online/*` the Worker receives every subdomain request
+# and resolves <sub>.hosthtml.online to a user page by its `subdomain` field.
 [[routes]]
-pattern = "*.hosthtml.online"
+pattern = "*.hosthtml.online/*"
 custom_domain = false
 
 # --- Secrets (set via `wrangler secret put`) ---

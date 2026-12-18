@@ -68,3 +68,41 @@ export const page = sqliteTable(
   },
   (t) => [index("idx_page_user").on(t.userId), index("idx_page_public").on(t.isPublic), index("idx_page_subdomain").on(t.subdomain)],
 );
+
+// API tokens (Bearer auth) for /api/v1/*. Raw value is returned to the user once
+// on creation; the column we keep is only the SHA-256 hex of the raw token.
+export const apiToken = sqliteTable(
+  "api_token",
+  {
+    id: text("id").primaryKey(),              // ULID
+    userId: text("userId").notNull(),
+    name: text("name").notNull(),
+    prefix: text("prefix").notNull(),         // ~12-char prefix of the raw token, for UI display
+    hash: text("hash").notNull(),             // hex SHA-256 of the full raw token, for lookup
+    lastUsedAt: integer("lastUsedAt"),
+    createdAt: integer("createdAt").notNull(),
+    revokedAt: integer("revokedAt"),          // NULL = active
+  },
+  (t) => [index("idx_api_token_user").on(t.userId), index("idx_api_token_hash").on(t.hash)],
+);
+
+// Agents: anonymous self-registration for AI/automation access to /api/v1/*.
+// An agent backs onto a "user" row (same id) so page.userId's foreign key
+// to "user"(id) holds. The agent table stores only the token credential
+// (SHA-256 hash) and metadata. See migrations/0006_add_agent.sql and /auth.md.
+export const agent = sqliteTable(
+  "agent",
+  {
+    id: text("id").primaryKey(),              // ULID; == the backing user.id
+    userId: text("userId").notNull(),         // the backing "user" row id (== id)
+    name: text("name").notNull(),             // display name of the agent / integration
+    email: text("email"),                     // optional, agent-declared email (NOT verified)
+    description: text("description"),         // optional free-text purpose
+    tokenPrefix: text("tokenPrefix").notNull(),
+    tokenHash: text("tokenHash").notNull(),   // hex SHA-256 of the full raw token
+    lastUsedAt: integer("lastUsedAt"),
+    createdAt: integer("createdAt").notNull(),
+    revokedAt: integer("revokedAt"),          // NULL = active
+  },
+  (t) => [index("idx_agent_token_hash").on(t.tokenHash)],
+);
