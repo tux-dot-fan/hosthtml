@@ -13,6 +13,7 @@ export interface AdminUserRow {
   name: string;
   email: string;
   subdomain: string | null;
+  plan: string;
   createdAt: number;
   pageCount: number;
   totalSize: number;
@@ -71,6 +72,7 @@ export async function listAdminUsers(env: Env, opts: { q?: string } = {}): Promi
       name: schema.user.name,
       email: schema.user.email,
       subdomain: schema.user.subdomain,
+      plan: schema.user.plan,
       createdAt: schema.user.createdAt,
       pageCount: sql<number>`count(${schema.page.id})`,
       totalSize: sql<number>`coalesce(sum(${schema.page.size}), 0)`,
@@ -86,6 +88,7 @@ export async function listAdminUsers(env: Env, opts: { q?: string } = {}): Promi
     name: r.name,
     email: r.email,
     subdomain: r.subdomain ?? null,
+    plan: r.plan || "free",
     createdAt: r.createdAt instanceof Date ? r.createdAt.getTime() : num(r.createdAt),
     pageCount: num(r.pageCount),
     totalSize: num(r.totalSize),

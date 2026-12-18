@@ -15,6 +15,9 @@ const I18N = {
     noPages: "No pages yet. Click upload or blank to create one.", loading: "Loading…",
     pub: "🌍 Public", priv: "🔒 Private", open: "Open ↗",
     actEdit: "✏️ Edit", actView: "👁 Open", actPub: "🌍 Publish", actPriv: "🔒 Make private", actStats: "📊 Stats",
+    planFree: "Free plan", planPro: "Pro plan", unlimited: "unlimited",
+    pwLabel: "Access password (Pro)", pwPhSet: "Set — leave blank to keep", pwPhNone: "Leave blank for none", pwClear: "Remove password",
+    expLabel: "Link expires (Pro)", badgePw: "🔒 Password", badgeExp: "⏳ Expires",
     delConfirm: "Delete this page?", error: "Error: ", noTitle: "Page title?",
     editorTitle: "Edit · ", save: "💾 Save", back: "← Back",
     subLabel: "Custom URL", subPlaceholder: "my-page", subCopy: "📋 Copy",
@@ -57,6 +60,9 @@ const I18N = {
     noPages: "还没有页面。点击上传或空白创建。", loading: "加载中…",
     pub: "🌍 公开", priv: "🔒 私有", open: "打开 ↗",
     actEdit: "✏️ 编辑", actView: "👁 打开", actPub: "🌍 发布", actPriv: "🔒 设为私有", actStats: "📊 统计",
+    planFree: "免费版", planPro: "Pro 版", unlimited: "无限",
+    pwLabel: "访问密码（Pro）", pwPhSet: "已设置，留空保持不变", pwPhNone: "留空表示不设密码", pwClear: "移除密码",
+    expLabel: "链接过期时间（Pro）", badgePw: "🔒 有密码", badgeExp: "⏳ 将过期",
     delConfirm: "删除此页面？", error: "错误：", noTitle: "页面标题？",
     editorTitle: "编辑 · ", save: "💾 保存", back: "← 返回",
     subLabel: "专属网址", subPlaceholder: "my-page", subCopy: "📋 复制",
@@ -290,7 +296,22 @@ function renderLogin(error = null) {
   document.getElementById("sign-in-google").onclick = () => signInWith("google");
 }
 
+function fmtMB(bytes) {
+  return (Number(bytes) / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, "") + " MB";
+}
+
+function planLine(usage) {
+  if (!usage) return "";
+  const pro = usage.plan === "pro";
+  const pagesTxt = pro ? `${usage.pages} ${t.unlimited}` : `${usage.pages}/${usage.maxPages}`;
+  return ` · <span class="plan-pill ${pro ? "pro" : "free"}">${pro ? t.planPro : t.planFree}</span> ` +
+    `${LANG === "zh" ? "页面" : "pages"} ${pagesTxt} · ${fmtMB(usage.totalBytes)} / ${fmtMB(usage.maxTotalBytes)} · ` +
+    `${LANG === "zh" ? "单文件上限" : "file limit"} ${fmtMB(usage.maxFileBytes)}`;
+}
+
 function renderShell(user) {
+  let usage = null;
+  try { usage = JSON.parse(sessionStorage.getItem("usage") || "null"); } catch (e) {}
   root.innerHTML = `
     <div class="row" style="justify-content:space-between; align-items:center;">
       <h2 style="margin:0;">${t.myPages}</h2>
@@ -301,7 +322,7 @@ function renderShell(user) {
         <button id="sign-out" class="btn ghost" style="padding:8px 14px;">${t.signOut}</button>
       </div>
     </div>
-    <p class="muted">${escapeHtml(user.email)}</p>
+    <p class="muted">${escapeHtml(user.email)}${planLine(usage)}</p>
     <ul class="pages" id="page-list"></ul>`;
   document.getElementById("upload-page").onclick = uploadPage;
   document.getElementById("blank-page").onclick = blankPage;
@@ -491,6 +512,8 @@ async function loadPages() {
             <div class="my-card-top">
               <a href="#" data-id="${p.id}" class="my-card-title" title="${escapeHtml(p.title)}">${escapeHtml(p.title) || "(untitled)"}</a>
               <span class="vis ${p.isPublic ? "pub" : "priv"}">${p.isPublic ? t.pub : t.priv}</span>
+              ${p.hasPassword ? `<span class="vis priv" title="${t.badgePw}">${t.badgePw}</span>` : ""}
+              ${p.expiresAt ? `<span class="vis priv" title="${t.badgeExp} ${new Date(p.expiresAt).toLocaleString()}">${t.badgeExp} ${new Date(p.expiresAt).toLocaleDateString()}</span>` : ""}
             </div>
             ${p.description ? `<div class="my-card-desc">${escapeHtml(p.description)}</div>` : ""}
             <div class="my-card-url">
@@ -624,7 +647,9 @@ function uploadPage() {
   input.onchange = async () => {
     const file = input.files && input.files[0];
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) { toast(t.uploadTooBig); return; }
+    let maxFile = 2 * 1024 * 1024;
+    try { const u = JSON.parse(sessionStorage.getItem("usage") || "null"); if (u && u.maxFileBytes) maxFile = u.maxFileBytes; } catch (e) {}
+    if (file.size > maxFile) { toast(`${LANG === "zh" ? "文件太大" : "File too big"} (${LANG === "zh" ? "上限" : "limit"} ${Math.round(maxFile / (1024 * 1024))} MB)`); return; }
     const content = await file.text();
     const title = file.name.replace(/\.(html?)$/i, "") || "Untitled";
     // Auto-extract description + cover image from the HTML.
@@ -708,6 +733,11 @@ async function renderEditor(pageId) {
       <div class="muted" style="margin-bottom:12px;">
         <label>${t.descLabel}：<input id="ed-desc" style="width:70%;" value="${escapeHtml(page.description || "")}" placeholder="${t.descPlaceholder}" maxlength="200" /></label>
       </div>
+      <div class="muted" style="margin-bottom:12px; display:flex; gap:16px; flex-wrap:wrap; align-items:flex-end;">
+        <label>${t.pwLabel}：<input id="ed-pw" type="text" style="width:190px;" placeholder="${page.hasPassword ? t.pwPhSet : t.pwPhNone}" autocomplete="off" /></label>
+        ${page.hasPassword ? `<label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="ed-pw-clear" /> ${t.pwClear}</label>` : ""}
+        <label>${t.expLabel}：<input id="ed-exp" type="datetime-local" value="${page.expiresAt ? new Date(page.expiresAt - new Date(page.expiresAt).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ""}" /></label>
+      </div>
       <div class="muted" style="margin-bottom:12px; display:flex; align-items:center; gap:12px;">
         <span>${t.coverLabel}：</span>
         <img id="ed-cover-preview" style="width:120px; height:68px; object-fit:cover; border-radius:8px; border:1px solid var(--border); ${page.cover ? "" : "display:none;"}" src="https://hosthtml.online/covers/${page.id}" alt="" />
@@ -768,6 +798,16 @@ async function renderEditor(pageId) {
     const description = document.getElementById("ed-desc").value.trim();
     const payload = { content, isPublic, title, subdomain, description };
     if (coverDataUrl !== null) payload.cover = coverDataUrl; // new data URL or '' to remove
+    // Pro link controls: only send when changed (free users can still save).
+    const pwEl = document.getElementById("ed-pw");
+    const pwClear = document.getElementById("ed-pw-clear");
+    if (pwEl && pwEl.value) payload.password = pwEl.value;
+    else if (pwClear && pwClear.checked) payload.password = null;
+    const expEl = document.getElementById("ed-exp");
+    if (expEl) {
+      const expVal = expEl.value ? new Date(expEl.value).getTime() : null;
+      if (expVal !== (page.expiresAt ?? null)) payload.expiresAt = expVal;
+    }
     try {
       await api(`/api/pages/${pageId}`, { method: "PUT", body: JSON.stringify(payload), timeout: 60000 });
       toast(t.saved);
@@ -835,6 +875,7 @@ async function main() {
       const res = await api("/api/me");
       user = res.user;
       sessionStorage.setItem("user", JSON.stringify(user));
+      try { sessionStorage.setItem("usage", JSON.stringify(res.usage || null)); } catch (e2) {}
     } catch (e) {
       if (e?.status === 401) return renderLogin(oauthError || null);
       return renderLogin(oauthError || (e?.message || null));

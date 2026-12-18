@@ -1,5 +1,5 @@
-import { Hono } from "hono";
-import { eq, or, and, like } from "drizzle-orm";
+import { Hono, type Context } from "hono";
+import { eq, or, and, like, gt, isNull } from "drizzle-orm";
 import type { Env } from "./env";
 import { createAuth } from "./auth";
 import { createApi } from "./routes/api";
@@ -29,6 +29,15 @@ import { createV1Api } from "./routes/v1";
 import { renderAuthMd, renderProtectedResourceMetadata } from "./authmd";
 import { getStats, isBotUserAgent, recordPageview } from "./lib/stats";
 import { injectGtm } from "./lib/gtm";
+import {
+  hashPagePassword,
+  pageLockState,
+  renderExpiredPage,
+  renderPasswordPage,
+  unlockCookieName,
+  unlockToken,
+  wantsZh,
+} from "./lib/page-guard";
 
 type AppEnv = {
   Bindings: Env;
@@ -113,8 +122,9 @@ async function renderUserProfile(c: import("hono").Context<AppEnv>, subdomain: s
     .from(schema.page)
     .where(eq(schema.page.userId, userRow.id))
     .all();
+  const now = Date.now();
   const pubPages: PublicPage[] = pages
-    .filter((p) => p.isPublic)
+    .filter((p) => p.isPublic && !p.passwordHash && (!p.expiresAt || p.expiresAt > now))
     .map((p) => ({
       id: p.id,
       title: p.title,
@@ -125,6 +135,47 @@ async function renderUserProfile(c: import("hono").Context<AppEnv>, subdomain: s
       slug: p.slug,
     }));
   return c.html(renderProfile({ name: userRow.name, image: userRow.image, subdomain, pages: pubPages }));
+}
+
+type PageRow = typeof schema.page.$inferSelect;
+
+/**
+ * Serve a public hosted page after checking the Pro link controls:
+ * expired → 410 page; password-protected → unlock form (POST same URL unlocks
+ * and sets a signed cookie bound to this password hash).
+ */
+async function guardedPageResponse(c: Context<AppEnv>, row: PageRow): Promise<Response> {
+  const state = await pageLockState(c.env, c.req.raw, row);
+  const lang = wantsZh(c.req.raw) ? "zh" : "en";
+  if (state === "expired") return c.html(renderExpiredPage(lang), 410);
+  const url = new URL(c.req.url);
+  if (state === "locked") {
+    if (c.req.method === "POST") {
+      const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
+      const pw = typeof form.pw === "string" ? form.pw : "";
+      if (row.passwordHash && (await hashPagePassword(row.id, pw)) === row.passwordHash) {
+        const token = await unlockToken(c.env, row.id, row.passwordHash);
+        const nowSec = Math.floor(Date.now() / 1000);
+        const until = row.expiresAt ? Math.floor(row.expiresAt / 1000) : nowSec + 7 * 86400;
+        const maxAge = Math.max(60, Math.min(7 * 86400, until - nowSec));
+        return new Response(null, {
+          status: 303,
+          headers: {
+            Location: url.pathname + url.search,
+            "Set-Cookie": `${unlockCookieName(row.id)}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`,
+            "Cache-Control": "no-store",
+          },
+        });
+      }
+      return c.html(renderPasswordPage({ title: row.title, lang, error: true }), 401);
+    }
+    return c.html(renderPasswordPage({ title: row.title, lang }), 401);
+  }
+  if (c.req.method === "POST") {
+    return new Response(null, { status: 303, headers: { Location: url.pathname + url.search } });
+  }
+  const html = (await getHtml(c.env, row.path)) ?? "<h1>(empty)</h1>";
+  return c.html(injectGtm(html));
 }
 
 app.use("*", async (c, next) => {
@@ -154,8 +205,7 @@ app.use("*", async (c, next) => {
     // 1) A page-level subdomain: <pageSub>.hosthtml.online serves that page.
     const pageRow = await db.select().from(schema.page).where(eq(schema.page.subdomain, prefix)).get();
     if (pageRow && pageRow.isPublic) {
-      const html = (await getHtml(c.env, pageRow.path)) ?? "<h1>(empty)</h1>";
-      return c.html(injectGtm(html));
+      return guardedPageResponse(c, pageRow);
     }
 
     // 2) A user-level subdomain: <userSub>.hosthtml.online.
@@ -173,8 +223,7 @@ app.use("*", async (c, next) => {
         const pid = pMatch[1];
         const pp = await db.select().from(schema.page).where(eq(schema.page.id, pid)).get();
         if (pp && pp.userId === userRow.id && pp.isPublic) {
-          const html = (await getHtml(c.env, pp.path)) ?? "<h1>(empty)</h1>";
-          return c.html(injectGtm(html));
+          return guardedPageResponse(c, pp);
         }
       }
       // Try a page under this user by slug (or by its own page subdomain).
@@ -190,8 +239,7 @@ app.use("*", async (c, next) => {
           (p) => p.isPublic && (p.slug === slugPath || p.subdomain === slugPath),
         );
         if (match) {
-          const html = (await getHtml(c.env, match.path)) ?? "<h1>(empty)</h1>";
-          return c.html(injectGtm(html));
+          return guardedPageResponse(c, match);
         }
       }
     }
@@ -240,7 +288,13 @@ app.get("/", async (c) => {
   const searchCond = q
     ? or(like(schema.page.title, `%${q}%`), like(schema.page.description, `%${q}%`))
     : undefined;
-  const baseWhere = eq(schema.page.isPublic, true);
+  // Public listings skip expired and password-protected pages (Pro controls).
+  const now = Date.now();
+  const baseWhere = and(
+    eq(schema.page.isPublic, true),
+    isNull(schema.page.passwordHash),
+    or(isNull(schema.page.expiresAt), gt(schema.page.expiresAt, now)),
+  )!;
   const rows = await db
     .select()
     .from(schema.page)
@@ -317,8 +371,16 @@ app.get("/p/:id", async (c) => {
       404,
     );
   }
-  const html = (await getHtml(c.env, row.path)) ?? "<h1>(empty)</h1>";
-  return c.html(injectGtm(html));
+  return guardedPageResponse(c, row);
+});
+// Password unlock: the lock form POSTs to the same URL; on success we redirect
+// back to the GET (303) with a signed cookie.
+app.post("/p/:id", async (c) => {
+  const id = c.req.param("id");
+  const db = getDb(c.env);
+  const row = await db.select().from(schema.page).where(eq(schema.page.id, id)).get();
+  if (!row || !row.isPublic) return c.text("Not found", 404);
+  return guardedPageResponse(c, row);
 });
 
 // --- Admin: JSON API at /api/admin/stats, HTML dashboard at /admin ---
@@ -363,6 +425,28 @@ app.get("/admin", async (c) => {
   const stats = isAdmin ? await getStats(c.env, days) : null;
   const demand = isAdmin ? await getDemandSummary(c.env) : null;
   return c.html(renderAdmin({ lang, admin: isAdmin, stats, demand }));
+});
+
+// Manually set a user's plan (no billing integration yet): admin session or
+// x-admin-token. Body: { email, plan: "free" | "pro" }.
+app.post("/api/admin/set-plan", async (c) => {
+  const token = c.req.header("x-admin-token") || c.req.query("key") || "";
+  const tokenOk = !!c.env.ADMIN_TOKEN && token === c.env.ADMIN_TOKEN;
+  if (!tokenOk) {
+    const email = await sessionEmail(c);
+    if (!email || !adminEmails(c.env).includes(email)) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+  }
+  const body = (await c.req.json().catch(() => null)) as { email?: unknown; plan?: unknown } | null;
+  const target = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  const plan = body?.plan === "pro" ? "pro" : body?.plan === "free" ? "free" : "";
+  if (!target || !plan) return c.json({ error: "bad_request", message: "email and plan ('free'|'pro') are required" }, 400);
+  const db = getDb(c.env);
+  const userRow = await db.select().from(schema.user).where(eq(schema.user.email, target)).get();
+  if (!userRow) return c.json({ error: "not_found", message: "no user with that email" }, 404);
+  await db.update(schema.user).set({ plan }).where(eq(schema.user.id, userRow.id));
+  return c.json({ ok: true, id: userRow.id, email: target, plan });
 });
 
 // JSON view of the demand probe (stats button clicks / stats API fetches).
@@ -471,7 +555,18 @@ app.get("/auth.md", (c) =>
 // sitemap.xml: home + all public pages (discovered from D1 at request time).
 app.get("/sitemap.xml", async (c) => {
   const db = getDb(c.env);
-  const rows = await db.select().from(schema.page).where(eq(schema.page.isPublic, true)).all();
+  const now = Date.now();
+  const rows = await db
+    .select()
+    .from(schema.page)
+    .where(
+      and(
+        eq(schema.page.isPublic, true),
+        isNull(schema.page.passwordHash),
+        or(isNull(schema.page.expiresAt), gt(schema.page.expiresAt, now)),
+      ),
+    )
+    .all();
   const urls: string[] = [`${SITE_URL}/`, `${SITE_URL}/docs`, `${SITE_URL}/about`, `${SITE_URL}/contact`, `${SITE_URL}/auth.md`];
   for (const r of rows) {
     urls.push(

@@ -10,6 +10,7 @@ export const user = sqliteTable("user", {
   emailVerified: integer("emailVerified", { mode: "boolean" }).notNull().default(false),
   image: text("image"),
   subdomain: text("subdomain"), // user-level subdomain: <subdomain>.hosthtml.online
+  plan: text("plan").notNull().default("free"), // 'free' | 'pro' (set manually by admin for now)
   createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull(),
   updatedAt: integer("updatedAt", { mode: "timestamp_ms" }).notNull(),
 });
@@ -61,6 +62,8 @@ export const page = sqliteTable(
     path: text("path").notNull(),             // R2 key: "users/<userId>/<pageId>.html"
     cover: text("cover"),                     // R2 key for cover image: "covers/<pageId>.<ext>"
     description: text("description"),         // short page description / excerpt
+    expiresAt: integer("expiresAt"),          // Pro: link stops serving after this ms (NULL = never)
+    passwordHash: text("passwordHash"),       // Pro: sha256 hex of the access password (NULL = open)
     size: integer("size").notNull().default(0),
     isPublic: integer("isPublic", { mode: "boolean" }).notNull().default(false),
     createdAt: integer("createdAt").notNull(),

@@ -15,6 +15,8 @@ import type { Env } from "../env";
 import { findActiveToken, touchToken } from "../lib/api-keys";
 import { findActiveAgent, rateLimitRegistration, registerAgent, touchAgent } from "../lib/agents";
 import { getSimplePageStats, recordDemand } from "../lib/page-stats";
+import { byteLength, checkQuota, getUserPlan, validateProFields } from "../lib/plans";
+import { hashPagePassword } from "../lib/page-guard";
 
 interface AuthedUser {
   id: string;
@@ -105,6 +107,8 @@ function pageRowToJson(row: typeof schema.page.$inferSelect) {
     description: row.description,
     size: row.size,
     isPublic: row.isPublic,
+    expiresAt: row.expiresAt ?? null,
+    hasPassword: !!row.passwordHash,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     url: row.subdomain ? `https://${row.subdomain}.hosthtml.online` : `/p/${row.id}`,
@@ -277,10 +281,20 @@ export function createV1Api() {
     if (!body || typeof body.title !== "string" || typeof body.content !== "string") {
       return c.json({ error: "bad_request", message: "title (string) and content (string) are required" }, 400);
     }
+    const bytes = byteLength(body.content);
+    const plan = await getUserPlan(c.env, user.id);
+    const quota = await checkQuota(c.env, user.id, { newBytes: bytes, isNewPage: true });
+    if (!quota.ok) {
+      return c.json({ error: quota.error, code: quota.code, message: quota.message, plan: quota.plan, limit: quota.limit }, quota.status);
+    }
+    const pro = validateProFields(body, plan);
+    if (!pro.ok) return c.json({ error: pro.error, code: pro.code, message: pro.message }, pro.status);
+
     const id = ulid();
     const now = Date.now();
     const key = `users/${user.id}/${id}.html`;
     const size = await putHtml(c.env, key, body.content);
+    const passwordHash = pro.fields.password ? await hashPagePassword(id, pro.fields.password) : null;
 
     const db = getDb(c.env);
     const sub = await resolveSubdomain(
@@ -311,6 +325,8 @@ export function createV1Api() {
       path: key,
       cover: coverKey,
       description,
+      expiresAt: pro.fields.expiresAt ?? null,
+      passwordHash,
       size,
       isPublic,
       createdAt: now,
@@ -330,8 +346,18 @@ export function createV1Api() {
     const row = await db.select().from(schema.page).where(eq(schema.page.id, id)).get();
     if (!row || row.userId !== user.id) return c.json({ error: "not_found" }, 404);
 
+    const plan = await getUserPlan(c.env, user.id);
     let size = row.size;
-    if (typeof body.content === "string") size = await putHtml(c.env, row.path, body.content);
+    if (typeof body.content === "string") {
+      const bytes = byteLength(body.content);
+      const quota = await checkQuota(c.env, user.id, { newBytes: bytes, oldBytes: row.size, isNewPage: false });
+      if (!quota.ok) {
+        return c.json({ error: quota.error, code: quota.code, message: quota.message, plan: quota.plan, limit: quota.limit }, quota.status);
+      }
+      size = await putHtml(c.env, row.path, body.content);
+    }
+    const pro = validateProFields(body, plan);
+    if (!pro.ok) return c.json({ error: pro.error, code: pro.code, message: pro.message }, pro.status);
     const title = typeof body.title === "string" && body.title.trim() ? body.title.trim() : row.title;
     const isPublic = typeof body.isPublic === "boolean" ? body.isPublic : row.isPublic;
 
@@ -362,9 +388,16 @@ export function createV1Api() {
         cover = null;
       }
     }
+    const expiresAt = pro.fields.expiresAt !== undefined ? pro.fields.expiresAt : row.expiresAt;
+    const passwordHash =
+      pro.fields.password === undefined
+        ? row.passwordHash
+        : pro.fields.password === null
+          ? null
+          : await hashPagePassword(id, pro.fields.password);
     await db
       .update(schema.page)
-      .set({ title, isPublic, size, subdomain, cover, description, updatedAt: Date.now() })
+      .set({ title, isPublic, size, subdomain, cover, description, expiresAt, passwordHash, updatedAt: Date.now() })
       .where(eq(schema.page.id, id));
     const fresh = await db.select().from(schema.page).where(eq(schema.page.id, id)).get();
     return c.json({ page: pageRowToJson(fresh!) });

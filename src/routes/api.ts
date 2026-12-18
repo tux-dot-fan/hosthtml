@@ -8,6 +8,8 @@ import type { Auth } from "../auth";
 import type { Env } from "../env";
 import { requireAuth, type UserVar } from "../lib/auth-mw";
 import { getSimplePageStats, recordDemandBatch } from "../lib/page-stats";
+import { byteLength, checkQuota, getUsage, getUserPlan, normalizePlan, validateProFields } from "../lib/plans";
+import { hashPagePassword } from "../lib/page-guard";
 
 /** slugify a title into a URL-safe, unique-ish id fragment. */
 function slugify(s: string): string {
@@ -67,6 +69,7 @@ export function createApi(getAuth: (env: Env) => Auth) {
     // Look up the user's stored subdomain (session.user may not include it).
     const db = getDb(c.env);
     const userRow = await db.select().from(schema.user).where(eq(schema.user.id, session.user.id)).get();
+    const usage = await getUsage(c.env, session.user.id);
     return c.json({
       user: {
         id: session.user.id,
@@ -74,6 +77,15 @@ export function createApi(getAuth: (env: Env) => Auth) {
         name: session.user.name,
         image: session.user.image ?? null,
         subdomain: userRow?.subdomain ?? null,
+        plan: normalizePlan(userRow?.plan),
+      },
+      usage: {
+        plan: usage.plan,
+        pages: usage.pages,
+        maxPages: usage.limits.maxPages === Infinity ? null : usage.limits.maxPages,
+        totalBytes: usage.totalBytes,
+        maxTotalBytes: usage.limits.maxTotalBytes,
+        maxFileBytes: usage.limits.maxFileBytes,
       },
     });
   });
@@ -144,6 +156,8 @@ export function createApi(getAuth: (env: Env) => Auth) {
         description: p.description,
         size: p.size,
         isPublic: p.isPublic,
+        expiresAt: p.expiresAt ?? null,
+        hasPassword: !!p.passwordHash,
         updatedAt: p.updatedAt,
       })),
     });
@@ -151,13 +165,25 @@ export function createApi(getAuth: (env: Env) => Auth) {
 
   api.post("/pages", async (c) => {
     const user = c.get("user");
-    const { title, content, cover, description } = await c.req.json();
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body) return c.json({ error: "invalid_json" }, 400);
+    const { title, content, cover, description } = body;
     if (!title || typeof content !== "string") return c.json({ error: "title and content are required" }, 400);
+
+    const bytes = byteLength(content);
+    const plan = await getUserPlan(c.env, user.id);
+    const quota = await checkQuota(c.env, user.id, { newBytes: bytes, isNewPage: true });
+    if (!quota.ok) {
+      return c.json({ error: quota.error, code: quota.code, message: quota.message, plan: quota.plan, limit: quota.limit }, quota.status);
+    }
+    const pro = validateProFields(body, plan);
+    if (!pro.ok) return c.json({ error: pro.error, code: pro.code, message: pro.message }, pro.status);
 
     const id = ulid();
     const now = Date.now();
     const key = pageKey(user.id, id);
     const size = await putHtml(c.env, key, content);
+    const passwordHash = pro.fields.password ? await hashPagePassword(id, pro.fields.password) : null;
 
     const db = getDb(c.env);
     const subdomain = await uniqueSubdomain(db, String(title));
@@ -177,12 +203,28 @@ export function createApi(getAuth: (env: Env) => Auth) {
       path: key,
       cover: coverKey,
       description: descriptionVal,
+      expiresAt: pro.fields.expiresAt ?? null,
+      passwordHash,
       size,
       isPublic: false,
       createdAt: now,
       updatedAt: now,
     });
-    return c.json({ page: { id, title, isPublic: false, subdomain, cover: coverKey, description: descriptionVal } }, 201);
+    return c.json(
+      {
+        page: {
+          id,
+          title,
+          isPublic: false,
+          subdomain,
+          cover: coverKey,
+          description: descriptionVal,
+          expiresAt: pro.fields.expiresAt ?? null,
+          hasPassword: !!passwordHash,
+        },
+      },
+      201,
+    );
   });
 
   api.get("/pages/:id", async (c) => {
@@ -204,6 +246,8 @@ export function createApi(getAuth: (env: Env) => Auth) {
         description: row.description,
         size: row.size,
         isPublic: row.isPublic,
+        expiresAt: row.expiresAt ?? null,
+        hasPassword: !!row.passwordHash,
         updatedAt: row.updatedAt,
         content,
       },
@@ -287,11 +331,20 @@ export function createApi(getAuth: (env: Env) => Auth) {
     const row = await db.select().from(schema.page).where(eq(schema.page.id, id)).get();
     if (!row || row.userId !== user.id) return c.json({ error: "not found" }, 404);
 
-    const body = await c.req.json();
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body) return c.json({ error: "invalid_json" }, 400);
+    const plan = await getUserPlan(c.env, user.id);
     let size = row.size;
     if (typeof body.content === "string") {
+      const bytes = byteLength(body.content);
+      const quota = await checkQuota(c.env, user.id, { newBytes: bytes, oldBytes: row.size, isNewPage: false });
+      if (!quota.ok) {
+        return c.json({ error: quota.error, code: quota.code, message: quota.message, plan: quota.plan, limit: quota.limit }, quota.status);
+      }
       size = await putHtml(c.env, row.path, body.content);
     }
+    const pro = validateProFields(body, plan);
+    if (!pro.ok) return c.json({ error: pro.error, code: pro.code, message: pro.message }, pro.status);
     const title = typeof body.title === "string" && body.title.trim() ? body.title.trim() : row.title;
     const isPublic = typeof body.isPublic === "boolean" ? body.isPublic : row.isPublic;
 
@@ -319,12 +372,22 @@ export function createApi(getAuth: (env: Env) => Auth) {
       }
     }
 
+    const expiresAt = pro.fields.expiresAt !== undefined ? pro.fields.expiresAt : row.expiresAt;
+    const passwordHash =
+      pro.fields.password === undefined
+        ? row.passwordHash
+        : pro.fields.password === null
+          ? null
+          : await hashPagePassword(id, pro.fields.password);
+
     await db
       .update(schema.page)
-      .set({ title, isPublic, size, subdomain, cover, description, updatedAt: Date.now() })
+      .set({ title, isPublic, size, subdomain, cover, description, expiresAt, passwordHash, updatedAt: Date.now() })
       .where(eq(schema.page.id, id));
 
-    return c.json({ page: { id, title, isPublic, size, subdomain, cover, description } });
+    return c.json({
+      page: { id, title, isPublic, size, subdomain, cover, description, expiresAt: expiresAt ?? null, hasPassword: !!passwordHash },
+    });
   });
 
   api.delete("/pages/:id", async (c) => {
