@@ -277,7 +277,9 @@ async function signInWith(provider) {
     }
     throw new Error(data.message || data.error || \`sign-in failed (\${res.status})\`);
   } catch (err) {
-    renderLogin(err.message || String(err));
+    const msg = err.message || String(err);
+    if (root) renderLogin(msg);
+    else alert((LANG === "zh" ? "登录失败：" : "Sign-in failed: ") + msg);
   }
 }
 
@@ -647,6 +649,36 @@ if (document.readyState !== "loading") flushDemand();
 else document.addEventListener("DOMContentLoaded", flushDemand);
 
 // Upload an existing HTML file (default action).
+// Create a private page from an HTML file, then jump to the editor.
+async function createPageFromFile(file) {
+  const content = await file.text();
+  const title = file.name.replace(/\\.(html?)$/i, "") || "Untitled";
+  // Auto-extract description + cover image from the HTML.
+  const { description, cover } = extractPageMeta(content);
+  let coverData = null;
+  if (cover) {
+    try {
+      if (cover.startsWith("data:image/")) {
+        // Inline image already — use it directly (it's already small enough).
+        coverData = cover;
+      } else {
+        // External URL — fetch (same-origin/relative resolved) and compress.
+        const abs = new URL(cover, window.location.origin).href;
+        const blob = await (await fetch(abs)).blob();
+        coverData = await compressImage(new File([blob], "cover", { type: blob.type || "image/png" }));
+      }
+    } catch (e) { /* cover extraction failed — ignore */ }
+  }
+  const { page } = await api("/api/pages", {
+    method: "POST",
+    body: JSON.stringify({ title, content, description, cover: coverData || undefined }),
+    timeout: 60000,
+  });
+  toast(t.uploaded);
+  location.href = "/app/editor?pageId=" + page.id + (LANG === "zh" ? "&lang=zh" : "");
+  return page;
+}
+
 function uploadPage() {
   const input = document.createElement("input");
   input.type = "file";
@@ -657,35 +689,99 @@ function uploadPage() {
     let maxFile = 2 * 1024 * 1024;
     try { const u = JSON.parse(sessionStorage.getItem("usage") || "null"); if (u && u.maxFileBytes) maxFile = u.maxFileBytes; } catch (e) {}
     if (file.size > maxFile) { toast(\`\${LANG === "zh" ? "文件太大" : "File too big"} (\${LANG === "zh" ? "上限" : "limit"} \${Math.round(maxFile / (1024 * 1024))} MB)\`); return; }
-    const content = await file.text();
-    const title = file.name.replace(/\\.(html?)$/i, "") || "Untitled";
-    // Auto-extract description + cover image from the HTML.
-    const { description, cover } = extractPageMeta(content);
-    let coverData = null;
-    if (cover) {
-      try {
-        if (cover.startsWith("data:image/")) {
-          // Inline image already — use it directly (it's already small enough).
-          coverData = cover;
-        } else {
-          // External URL — fetch (same-origin/relative resolved) and compress.
-          const abs = new URL(cover, window.location.origin).href;
-          const blob = await (await fetch(abs)).blob();
-          coverData = await compressImage(new File([blob], "cover", { type: blob.type || "image/png" }));
-        }
-      } catch (e) { /* cover extraction failed — ignore */ }
-    }
     try {
-      const { page } = await api("/api/pages", {
-        method: "POST",
-        body: JSON.stringify({ title, content, description, cover: coverData || undefined }),
-        timeout: 60000,
-      });
-      toast(t.uploaded);
-      location.href = "/app/editor?pageId=" + page.id + (LANG === "zh" ? "&lang=zh" : "");
+      await createPageFromFile(file);
     } catch (err) { toast(t.uploadFailed + err.message); }
   };
   input.click();
+}
+
+// Login dialog shown on the landing page when an anonymous visitor tries to
+// upload. Mirrors the /app login box and sends the user through Google OAuth
+// (returns to /app afterwards).
+function openLoginModal() {
+  const overlay = document.createElement("div");
+  overlay.className = "dlg-overlay";
+  overlay.innerHTML = \`
+    <div class="dlg" role="dialog" aria-modal="true">
+      <div class="dlg-title">\${t.loginTitle}</div>
+      <div class="dlg-msg">\${t.loginSub}</div>
+      <div style="margin-top:16px;">
+        <button class="provider-btn" style="width:100%;" data-act="google">
+          <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3c-1.6 4.7-6.1 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/>
+            <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 16 19 13 24 13c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.6 8.4 6.3 14.7z"/>
+            <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2c-2 1.4-4.5 2.4-7.2 2.4-5.1 0-9.5-3.3-11.2-7.9l-6.5 5C9.6 39.6 16.3 44 24 44z"/>
+            <path fill="#1976D2" d="M43.6 20.5H42V20H24v8c-.8 2.3-2.3 4.2-4.1 5.6l6.2 5.2C41.4 35.7 44 30.4 44 24c0-1.3-.1-2.4-.4-3.5z"/>
+          </svg>
+          \${t.loginGoogle}
+        </button>
+      </div>
+      <div class="dlg-actions">
+        <button class="dlg-btn" data-act="cancel">\${LANG === "zh" ? "取消" : "Cancel"}</button>
+      </div>
+    </div>\`;
+  document.body.appendChild(overlay);
+  requestAnimationFrame(() => overlay.classList.add("open"));
+  const close = () => {
+    overlay.classList.remove("open");
+    overlay.classList.add("closing");
+    setTimeout(() => overlay.remove(), 160);
+    document.removeEventListener("keydown", onKey);
+  };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  overlay.querySelector('[data-act="cancel"]').onclick = close;
+  overlay.querySelector('[data-act="google"]').onclick = () => { close(); signInWith("google"); };
+}
+
+// Landing page upload zone: pick/drop an HTML file; anonymous visitors get the
+// login dialog first (the file is not kept across OAuth — they re-pick after).
+function initLandingUpload() {
+  const drop = document.getElementById("landing-drop");
+  const input = document.getElementById("landing-file");
+  const errEl = document.getElementById("landing-err");
+  if (!drop || !input) return;
+  const showErr = (m) => { if (errEl) { errEl.textContent = m || ""; errEl.hidden = !m; } };
+  const pick = async (file) => {
+    showErr("");
+    if (!file) return;
+    if (!/\\.html?$/i.test(file.name)) {
+      showErr(LANG === "zh" ? "请选择 .html / .htm 文件" : "Please choose an .html / .htm file");
+      return;
+    }
+    let me;
+    try {
+      me = await api("/api/me");
+    } catch (e) {
+      if (e && e.status === 401) { openLoginModal(); return; }
+      showErr((LANG === "zh" ? "出错了：" : "Error: ") + (e && e.message ? e.message : e));
+      return;
+    }
+    try {
+      sessionStorage.setItem("user", JSON.stringify(me.user));
+      sessionStorage.setItem("usage", JSON.stringify(me.usage || null));
+    } catch (e2) {}
+    const maxFile = (me.usage && me.usage.maxFileBytes) || 2 * 1024 * 1024;
+    if (file.size > maxFile) {
+      showErr(\`\${LANG === "zh" ? "文件太大，当前套餐上限 " : "File too big — plan limit is "}\${Math.round(maxFile / (1024 * 1024))} MB\`);
+      return;
+    }
+    try {
+      drop.classList.add("busy");
+      await createPageFromFile(file);
+    } catch (err) {
+      drop.classList.remove("busy");
+      showErr((LANG === "zh" ? "上传失败：" : "Upload failed: ") + (err && err.message ? err.message : err));
+    }
+  };
+  drop.onclick = () => input.click();
+  drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } };
+  input.onchange = () => { const f = input.files && input.files[0]; pick(f); input.value = ""; };
+  ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (e) => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; pick(f); });
 }
 
 // Create a blank page and open the editor.
@@ -844,6 +940,7 @@ async function main() {
     document.querySelectorAll(".pub-url-copy").forEach((b) => {
       b.onclick = () => copyText(b.dataset.url, copiedMsg);
     });
+    initLandingUpload();
     return;
   }
   // /p/:id is served server-side (raw HTML), no client shell needed.
@@ -1182,6 +1279,33 @@ const LANDING_CSS = `
   .pub-card:hover { transform:translateY(-3px); box-shadow:0 12px 30px rgba(0,0,0,.1); }
   @media (prefers-reduced-motion: reduce) { .term-live{animation:none;} .pub-card,.term{transition:none;} }
   @media (max-width:640px){ .hero{padding-top:40px;} .hero-title{font-size:38px;} .hero-actions{flex-direction:column;} .hero-actions .btn{width:100%;justify-content:center;} .term-body{overflow-x:auto;} }
+  /* upload zone on the landing page */
+  .upload-section { margin: 8px 0 10px; }
+  .upload-drop { display:flex; align-items:center; gap:16px; flex-wrap:wrap; border:1.5px dashed var(--border); border-radius:16px; padding:18px 22px; background:var(--bg-elev); cursor:pointer; transition:border-color .15s, background .15s, transform .15s; }
+  .upload-drop:hover, .upload-drop.over { border-color:var(--accent); background:var(--bg-soft); }
+  .upload-drop:focus-visible { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .upload-drop.busy { opacity:.6; pointer-events:none; }
+  .upload-ico { width:44px; height:44px; flex:none; border-radius:12px; background:var(--hero-grad); display:flex; align-items:center; justify-content:center; color:#fff; }
+  .upload-ico svg { width:22px; height:22px; }
+  .upload-txt { flex:1; min-width:220px; }
+  .upload-txt strong { display:block; font-size:16px; margin-bottom:3px; letter-spacing:-.01em; }
+  .upload-txt span { color:var(--muted); font-size:13px; line-height:1.5; }
+  .upload-btn { flex:none; padding:9px 16px; font-size:14px; pointer-events:none; }
+  .upload-err { color:#ef4444; font-size:13px; margin:8px 2px 0; }
+  /* login dialog (same look as the app dialog) */
+  .provider-btn { display:flex; align-items:center; justify-content:center; gap:10px; padding:11px 16px; border-radius:9px; border:1px solid var(--border); background:var(--bg-elev); color:var(--text); font-weight:500; cursor:pointer; font-size:15px; }
+  .provider-btn:hover { background:var(--bg-soft); }
+  .dlg-overlay { position:fixed; inset:0; z-index:200; display:flex; align-items:center; justify-content:center; padding:20px; background:rgba(0,0,0,.45); backdrop-filter:blur(2px); opacity:0; transition:opacity .16s ease; }
+  .dlg-overlay.open { opacity:1; }
+  .dlg-overlay.closing { opacity:0; }
+  .dlg { width:100%; max-width:400px; background:var(--bg-elev); border:1px solid var(--border); border-radius:14px; padding:22px; box-shadow:0 16px 48px rgba(0,0,0,.25); transform:translateY(8px) scale(.97); transition:transform .16s ease; }
+  .dlg-overlay.open .dlg { transform:translateY(0) scale(1); }
+  .dlg-title { font-weight:650; font-size:16px; margin-bottom:6px; color:var(--text); }
+  .dlg-msg { color:var(--muted); font-size:14px; line-height:1.5; }
+  .dlg-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:18px; }
+  .dlg-btn { padding:9px 16px; border-radius:9px; border:1px solid var(--border); background:var(--bg-elev); color:var(--text); font-size:14px; cursor:pointer; }
+  .dlg-btn:hover { background:var(--bg-soft); }
+  @media (max-width:640px){ .upload-drop{ padding:16px; } .upload-btn{ width:100%; text-align:center; } }
 `;
 
 export interface AppProps {
@@ -1378,6 +1502,19 @@ ${GTM_BODY}
           </div>
         </div>
       </div>
+    </section>
+
+    <section class="upload-section" id="upload" aria-label="${isZh ? "上传 HTML" : "Upload HTML"}">
+      <input id="landing-file" type="file" accept=".html,.htm,text/html" hidden />
+      <div class="upload-drop" id="landing-drop" role="button" tabindex="0">
+        <span class="upload-ico"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13V4M6.5 7.2L10 3.7l3.5 3.5M4 13.5v1.7A1.8 1.8 0 005.8 17h8.4a1.8 1.8 0 001.8-1.8v-1.7"/></svg></span>
+        <span class="upload-txt">
+          <strong>${isZh ? "上传 HTML，立刻上线" : "Upload HTML, go live instantly"}</strong>
+          <span>${isZh ? "把 .html 文件拖到这里，或点击选择。未登录会先弹出登录框（Google 一键登录）。" : "Drop an .html file here or click to choose. Not signed in? The sign-in box pops up (Google one-click)."}</span>
+        </span>
+        <span class="btn upload-btn">${isZh ? "选择 HTML 文件" : "Choose HTML file"}</span>
+      </div>
+      <p class="upload-err" id="landing-err" hidden></p>
     </section>
 
     <section class="pub-section" id="pub">
