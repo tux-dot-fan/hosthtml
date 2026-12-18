@@ -1836,3 +1836,105 @@ ${GTM_BODY}
 </body>
 </html>`;
 }
+
+
+export interface AdminStatsData {
+  range: { days: number; from: string; to: string };
+  daily: { date: string; pv: number; uv: number; newUsers: number }[];
+  totals: { pvAllTime: number; uvAllTime: number; users: number; activeAgents: number; publicPages: number };
+}
+
+const ADMIN_CSS = `
+.adm-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:14px; margin:18px 0 24px; }
+.adm-card { border:1px solid var(--border); border-radius:12px; padding:16px 18px; background:var(--bg-elev); }
+.adm-card .k { font-size:12px; color:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
+.adm-card .v { font-size:28px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
+.adm-chart { display:flex; align-items:flex-end; gap:2px; height:150px; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--bg-elev); overflow-x:auto; }
+.adm-bar { flex:1 1 0; min-width:4px; background:var(--accent); border-radius:3px 3px 0 0; opacity:.85; }
+.adm-bar:hover { opacity:1; }
+.adm-bar.zero { background:var(--border); }
+.adm-ranges { display:flex; gap:8px; align-items:center; margin:14px 0 10px; flex-wrap:wrap; }
+.adm-ranges a { font-size:13px; padding:5px 11px; border-radius:8px; border:1px solid var(--border); color:var(--text); text-decoration:none; }
+.adm-ranges a.cur { background:var(--accent); border-color:var(--accent); color:#fff; }
+.adm-gate { text-align:center; padding:60px 20px; }
+.adm-tbl-wrap { max-height:440px; overflow:auto; border:1px solid var(--border); border-radius:12px; }
+.adm-tbl-wrap table { margin:0; }
+`;
+
+/** Admin stats page (/admin). `admin` is decided server-side from the Google session. */
+export function renderAdmin(opts: { lang?: string; admin?: boolean; stats?: AdminStatsData | null } = {}): string {
+  const isZh = opts.lang === "zh";
+  const title = isZh ? "访问统计 · HostHTML 管理后台" : "Site stats · HostHTML Admin";
+  const loginHref = `/app${isZh ? "?lang=zh" : ""}`;
+  let body: string;
+
+  if (!opts.admin || !opts.stats) {
+    body = `<div class="adm-gate">
+      <h1>${isZh ? "仅管理员可访问" : "Admins only"}</h1>
+      <p class="muted">${isZh
+        ? "请使用管理员 Google 账号登录，然后刷新本页。"
+        : "Sign in with an admin Google account (an email listed in ADMIN_EMAILS), then reload this page."}</p>
+      <p style="margin-top:18px;"><a class="btn" href="${loginHref}">${isZh ? "去登录" : "Sign in"}</a></p>
+    </div>`;
+  } else {
+    const s = opts.stats;
+    const maxPv = Math.max(1, ...s.daily.map((d) => d.pv));
+    const bars = s.daily
+      .map((d) => {
+        const pct = d.pv === 0 ? 2 : Math.max(4, Math.round((d.pv / maxPv) * 100));
+        return `<div class="adm-bar${d.pv === 0 ? " zero" : ""}" style="height:${pct}%" title="${d.date} · PV ${d.pv} · UV ${d.uv} · +${d.newUsers}"></div>`;
+      })
+      .join("");
+    const rows = [...s.daily]
+      .reverse()
+      .map((d) => `<tr><td>${d.date}</td><td>${d.pv}</td><td>${d.uv}</td><td>${d.newUsers}</td></tr>`)
+      .join("");
+    const rangeLinks = [7, 30, 90, 180]
+      .map(
+        (n) =>
+          `<a class="${s.range.days === n ? "cur" : ""}" href="/admin?days=${n}${isZh ? "&lang=zh" : ""}">${n}${isZh ? " 天" : "d"}</a>`,
+      )
+      .join("");
+    const card = (k: string, v: number | string) => `<div class="adm-card"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+    const apiUrl = `/api/admin/stats?days=${s.range.days}`;
+    body = `
+    <div class="doc-hero" style="text-align:left;padding:0 0 6px;">
+      <h1 style="margin:0;">${isZh ? "访问统计" : "Site stats"}</h1>
+      <p class="muted" style="margin:6px 0 0;">${s.range.from} → ${s.range.to} · JSON API: <a href="${apiUrl}">${apiUrl}</a></p>
+    </div>
+    <div class="adm-cards">
+      ${card(isZh ? "总 PV" : "PV (all time)", s.totals.pvAllTime)}
+      ${card(isZh ? "总 UV" : "UV (all time)", s.totals.uvAllTime)}
+      ${card(isZh ? "注册用户" : "Users", s.totals.users)}
+      ${card(isZh ? "活跃 Agent" : "Active agents", s.totals.activeAgents)}
+      ${card(isZh ? "公开页面" : "Public pages", s.totals.publicPages)}
+      ${card(isZh ? `近 ${s.range.days} 天 PV` : `PV (${s.range.days}d)`, s.daily.reduce((a, d) => a + d.pv, 0))}
+      ${card(isZh ? `近 ${s.range.days} 天 UV` : `UV (${s.range.days}d)`, s.daily.reduce((a, d) => a + d.uv, 0))}
+    </div>
+    <div class="adm-ranges">${rangeLinks}<span class="muted" style="margin-left:auto;">${isZh ? "鼠标悬停柱子看当日明细" : "hover a bar for daily detail"}</span></div>
+    <div class="adm-chart">${bars}</div>
+    <h2 style="margin:26px 0 10px;font-size:17px;">${isZh ? "每日明细" : "Daily detail"}</h2>
+    <div class="adm-tbl-wrap">
+      <table class="doc-tbl">
+        <thead><tr><th>${isZh ? "日期 (UTC)" : "Date (UTC)"}</th><th>PV</th><th>UV</th><th>${isZh ? "新增用户" : "New users"}</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+  }
+
+  return `<!doctype html>
+<html lang="${isZh ? "zh-CN" : "en"}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>${title}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234f8cff'/%3E%3Cstop offset='1' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Cpath d='M20 20h24v6H26v6h14v6H26v6h18v6H20z' fill='%23fff'/%3E%3C/svg%3E" />
+<style>${BASE_CSS}${ADMIN_CSS}</style>
+</head>
+<body>
+  ${STATIC_NAV(isZh)}
+  <main class="wrap">${body}</main>
+</body>
+</html>`;
+}

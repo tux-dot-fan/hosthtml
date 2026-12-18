@@ -6,7 +6,7 @@ import { createApi } from "./routes/api";
 import { getDb } from "./db";
 import * as schema from "./db/schema";
 import { getCover, getHtml } from "./lib/storage";
-import { renderAbout, renderApp, renderContact, renderDocs, renderLanding, renderProfile, SITE_URL, type PublicPage } from "./ui";
+import { renderAbout, renderAdmin, renderApp, renderContact, renderDocs, renderLanding, renderProfile, SITE_URL, type PublicPage } from "./ui";
 import { createKeysRouter } from "./routes/keys";
 import { createV1Api } from "./routes/v1";
 import { renderAuthMd, renderProtectedResourceMetadata } from "./authmd";
@@ -41,6 +41,7 @@ app.use("*", async (c, next) => {
 // Skips API, covers/assets, healthz, discovery and text/xml endpoints.
 const STAT_SKIP_PATHS = [
   "/api/",
+  "/admin",
   "/covers/",
   "/healthz",
   "/favicon",
@@ -297,31 +298,53 @@ app.get("/p/:id", async (c) => {
   return c.html(injectGtm(html));
 });
 
-// --- Admin stats: daily visits (PV/UV) + user growth ---
+// --- Admin: JSON API at /api/admin/stats, HTML dashboard at /admin ---
 // Access: a signed-in Google account whose email is in ADMIN_EMAILS (comma
-// separated), or — when the optional ADMIN_TOKEN secret is configured — a
-// matching `x-admin-token` header / ?key= for scripts.
-app.get("/admin/stats", async (c) => {
+// separated), or — for the API only, when the optional ADMIN_TOKEN secret is
+// configured — a matching `x-admin-token` header / ?key=.
+function adminEmails(env: Env): string[] {
+  return (env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+async function sessionEmail(c: { get: (k: "auth") => ReturnType<typeof createAuth>; req: { raw: Request } }): Promise<string> {
+  try {
+    const session = await c.get("auth").api.getSession({ headers: c.req.raw.headers });
+    return (session?.user?.email || "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+app.get("/api/admin/stats", async (c) => {
   const token = c.req.header("x-admin-token") || c.req.query("key") || "";
   const tokenOk = !!c.env.ADMIN_TOKEN && token === c.env.ADMIN_TOKEN;
   if (!tokenOk) {
-    let email = "";
-    try {
-      const session = await c.get("auth").api.getSession({ headers: c.req.raw.headers });
-      email = (session?.user?.email || "").toLowerCase();
-    } catch {
-      email = "";
-    }
-    const admins = (c.env.ADMIN_EMAILS || "")
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    if (!email || !admins.includes(email)) {
+    const email = await sessionEmail(c);
+    if (!email || !adminEmails(c.env).includes(email)) {
       return c.json({ error: "unauthorized" }, 401);
     }
   }
   const days = Math.min(180, Math.max(1, parseInt(c.req.query("days") || "30", 10) || 30));
   return c.json(await getStats(c.env, days));
+});
+
+// Human dashboard. Non-admins see a sign-in gate (200, not 401 — it's a page).
+app.get("/admin", async (c) => {
+  const lang = c.req.query("lang") === "zh" ? "zh" : "en";
+  const email = await sessionEmail(c);
+  const isAdmin = !!email && adminEmails(c.env).includes(email);
+  const days = Math.min(180, Math.max(1, parseInt(c.req.query("days") || "30", 10) || 30));
+  const stats = isAdmin ? await getStats(c.env, days) : null;
+  return c.html(renderAdmin({ lang, admin: isAdmin, stats }));
+});
+
+// Old JSON path: send browsers to the dashboard.
+app.get("/admin/stats", (c) => {
+  const days = c.req.query("days");
+  return c.redirect(`/admin${days ? `?days=${encodeURIComponent(days)}` : ""}`, 302);
 });
 
 // --- Agent / OAuth discovery (Auth.md + Protected Resource Metadata) ---
