@@ -6,7 +6,21 @@ import { createApi } from "./routes/api";
 import { getDb } from "./db";
 import * as schema from "./db/schema";
 import { getCover, getHtml } from "./lib/storage";
-import { renderAbout, renderAdmin, renderApp, renderContact, renderDocs, renderLanding, renderProfile, SITE_URL, type PublicPage } from "./ui";
+import {
+  renderAbout,
+  renderAdmin,
+  renderAdminAgents,
+  renderAdminPages,
+  renderAdminUsers,
+  renderApp,
+  renderContact,
+  renderDocs,
+  renderLanding,
+  renderProfile,
+  SITE_URL,
+  type PublicPage,
+} from "./ui";
+import { listAdminAgents, listAdminPages, listAdminUsers } from "./lib/admin";
 import { createKeysRouter } from "./routes/keys";
 import { createV1Api } from "./routes/v1";
 import { renderAuthMd, renderProtectedResourceMetadata } from "./authmd";
@@ -340,6 +354,43 @@ app.get("/admin", async (c) => {
   const stats = isAdmin ? await getStats(c.env, days) : null;
   return c.html(renderAdmin({ lang, admin: isAdmin, stats }));
 });
+
+// Users list: every real user + how many pages they own.
+app.get("/admin/users", async (c) => {
+  const lang = c.req.query("lang") === "zh" ? "zh" : "en";
+  const email = await sessionEmail(c);
+  const isAdmin = !!email && adminEmails(c.env).includes(email);
+  const users = isAdmin ? await listAdminUsers(c.env) : undefined;
+  return c.html(renderAdminUsers({ lang, admin: isAdmin, users }));
+});
+app.get("/admin/users/", (c) => c.redirect("/admin/users", 301));
+
+// Agents list: self-registered agents + their page counts.
+app.get("/admin/agents", async (c) => {
+  const lang = c.req.query("lang") === "zh" ? "zh" : "en";
+  const email = await sessionEmail(c);
+  const isAdmin = !!email && adminEmails(c.env).includes(email);
+  const agents = isAdmin ? await listAdminAgents(c.env) : undefined;
+  return c.html(renderAdminAgents({ lang, admin: isAdmin, agents }));
+});
+app.get("/admin/agents/", (c) => c.redirect("/admin/agents", 301));
+
+// Pages list: all hosted documents with size, sortable by size/updated/created/title.
+app.get("/admin/pages", async (c) => {
+  const lang = c.req.query("lang") === "zh" ? "zh" : "en";
+  const email = await sessionEmail(c);
+  const isAdmin = !!email && adminEmails(c.env).includes(email);
+  const list = isAdmin
+    ? await listAdminPages(c.env, {
+        sort: c.req.query("sort"),
+        dir: c.req.query("dir"),
+        page: parseInt(c.req.query("page") || "1", 10) || 1,
+        perPage: parseInt(c.req.query("per") || "50", 10) || 50,
+      })
+    : undefined;
+  return c.html(renderAdminPages({ lang, admin: isAdmin, list }));
+});
+app.get("/admin/pages/", (c) => c.redirect("/admin/pages", 301));
 
 // Old JSON path: send browsers to the dashboard.
 app.get("/admin/stats", (c) => {

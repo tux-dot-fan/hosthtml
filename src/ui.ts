@@ -1837,6 +1837,9 @@ ${GTM_BODY}
 </html>`;
 }
 
+// ===========================================================================
+// Admin dashboard pages (/admin, /admin/users, /admin/agents, /admin/pages)
+// ===========================================================================
 
 export interface AdminStatsData {
   range: { days: number; from: string; to: string };
@@ -1844,7 +1847,17 @@ export interface AdminStatsData {
   totals: { pvAllTime: number; uvAllTime: number; users: number; activeAgents: number; publicPages: number };
 }
 
+export type AdminActive = "overview" | "users" | "agents" | "pages";
+
 const ADMIN_CSS = `
+.adm-shell { display:grid; grid-template-columns: 200px minmax(0, 1fr); gap: 26px; align-items: start; }
+@media (max-width: 760px) { .adm-shell { grid-template-columns: 1fr; } }
+.adm-side { position: sticky; top: 70px; border: 1px solid var(--border); border-radius: 12px; padding: 10px; background: var(--bg-elev); }
+.adm-side a { display: block; padding: 8px 12px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; margin-bottom: 2px; }
+.adm-side a:hover { background: var(--bg-soft); }
+.adm-side a.cur { background: var(--accent); color: #fff; font-weight: 600; }
+.adm-side .lbl { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 6px 12px 8px; }
+.adm-main { min-width: 0; }
 .adm-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:14px; margin:18px 0 24px; }
 .adm-card { border:1px solid var(--border); border-radius:12px; padding:16px 18px; background:var(--bg-elev); }
 .adm-card .k { font-size:12px; color:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
@@ -1857,47 +1870,132 @@ const ADMIN_CSS = `
 .adm-ranges a { font-size:13px; padding:5px 11px; border-radius:8px; border:1px solid var(--border); color:var(--text); text-decoration:none; }
 .adm-ranges a.cur { background:var(--accent); border-color:var(--accent); color:#fff; }
 .adm-gate { text-align:center; padding:60px 20px; }
-.adm-tbl-wrap { max-height:440px; overflow:auto; border:1px solid var(--border); border-radius:12px; }
-.adm-tbl-wrap table { margin:0; }
+.adm-tbl-wrap { overflow:auto; border:1px solid var(--border); border-radius:12px; }
+.adm-tbl-wrap table { margin:0; border:0; }
+.adm-tbl-wrap .doc-tbl th { white-space:nowrap; }
+.adm-tbl-wrap .doc-tbl td { vertical-align:top; }
+.adm-tbl-wrap .doc-tbl th a { color:var(--text); text-decoration:none; }
+.adm-tbl-wrap .doc-tbl th a.cur { color:var(--accent); }
+.adm-num { text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
+.adm-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+.adm-tag { display:inline-block; font-size:11px; padding:1px 8px; border-radius: 999px; border:1px solid var(--border); color:var(--muted); }
+.adm-tag.pub { color:#1a7f37; border-color:#1a7f37; }
+.adm-tag.rev { color:#cf222e; border-color:#cf222e; }
+.adm-pager { display:flex; gap:10px; align-items:center; justify-content:flex-end; margin:14px 0 0; font-size:13px; }
+.adm-pager a { padding:5px 11px; border-radius:8px; border:1px solid var(--border); color:var(--text); text-decoration:none; }
+.adm-pager a.cur { background:var(--accent); border-color:var(--accent); color:#fff; }
+.adm-pager a.off { opacity:.4; pointer-events:none; }
+.adm-links { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 14px; }
+.adm-links a { font-size:13px; padding:5px 11px; border-radius:8px; border:1px solid var(--border); color:var(--text); text-decoration:none; }
+.adm-links a.cur { background:var(--accent); border-color:var(--accent); color:#fff; }
 `;
 
-/** Admin stats page (/admin). `admin` is decided server-side from the Google session. */
-export function renderAdmin(opts: { lang?: string; admin?: boolean; stats?: AdminStatsData | null } = {}): string {
-  const isZh = opts.lang === "zh";
-  const title = isZh ? "访问统计 · HostHTML 管理后台" : "Site stats · HostHTML Admin";
-  const loginHref = `/app${isZh ? "?lang=zh" : ""}`;
-  let body: string;
+/** Human-readable byte size. */
+function fmtBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(2)} MB`;
+}
 
-  if (!opts.admin || !opts.stats) {
-    body = `<div class="adm-gate">
+/** "YYYY-MM-DD HH:MM" in UTC for tables. */
+function fmtTime(ms: number): string {
+  if (!ms) return "—";
+  return new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+}
+
+function langQuery(isZh: boolean, extra = ""): string {
+  const parts: string[] = [];
+  if (extra) parts.push(extra);
+  if (isZh) parts.push("lang=zh");
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
+/** Full admin page shell: left sidebar + right content. */
+function admLayout(opts: { lang?: string; title: string; active: AdminActive; content: string }): string {
+  const isZh = opts.lang === "zh";
+  const item = (key: AdminActive, href: string, label: string): string =>
+    `<a class="${opts.active === key ? "cur" : ""}" href="${href}${langQuery(isZh)}">${label}</a>`;
+  const side = `<aside class="adm-side">
+      <div class="lbl">${isZh ? "站点管理" : "Admin"}</div>
+      ${item("overview", "/admin", isZh ? "📊 概览" : "📊 Overview")}
+      ${item("users", "/admin/users", isZh ? "👤 用户" : "👤 Users")}
+      ${item("agents", "/admin/agents", isZh ? "🤖 Agents" : "🤖 Agents")}
+      ${item("pages", "/admin/pages", isZh ? "📄 文档" : "📄 Pages")}
+    </aside>`;
+  return `<!doctype html>
+<html lang="${isZh ? "zh-CN" : "en"}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>${opts.title}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234f8cff'/%3E%3Cstop offset='1' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Cpath d='M20 20h24v6H26v6h14v6H26v6h18v6H20z' fill='%23fff'/%3E%3C/svg%3E" />
+<style>${BASE_CSS}${ADMIN_CSS}</style>
+</head>
+<body>
+  ${STATIC_NAV(isZh)}
+  <main class="wrap">
+    <div class="adm-shell">
+      ${side}
+      <section class="adm-main">${opts.content}</section>
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
+/** Sign-in gate shown to anonymous / non-admin visitors instead of data. */
+function adminGate(lang?: string): string {
+  const isZh = lang === "zh";
+  const body = `<div class="adm-gate">
       <h1>${isZh ? "仅管理员可访问" : "Admins only"}</h1>
       <p class="muted">${isZh
         ? "请使用管理员 Google 账号登录，然后刷新本页。"
         : "Sign in with an admin Google account (an email listed in ADMIN_EMAILS), then reload this page."}</p>
-      <p style="margin-top:18px;"><a class="btn" href="${loginHref}">${isZh ? "去登录" : "Sign in"}</a></p>
+      <p style="margin-top:18px;"><a class="btn" href="/app${isZh ? "?lang=zh" : ""}">${isZh ? "去登录" : "Sign in"}</a></p>
     </div>`;
-  } else {
-    const s = opts.stats;
-    const maxPv = Math.max(1, ...s.daily.map((d) => d.pv));
-    const bars = s.daily
-      .map((d) => {
-        const pct = d.pv === 0 ? 2 : Math.max(4, Math.round((d.pv / maxPv) * 100));
-        return `<div class="adm-bar${d.pv === 0 ? " zero" : ""}" style="height:${pct}%" title="${d.date} · PV ${d.pv} · UV ${d.uv} · +${d.newUsers}"></div>`;
-      })
-      .join("");
-    const rows = [...s.daily]
-      .reverse()
-      .map((d) => `<tr><td>${d.date}</td><td>${d.pv}</td><td>${d.uv}</td><td>${d.newUsers}</td></tr>`)
-      .join("");
-    const rangeLinks = [7, 30, 90, 180]
-      .map(
-        (n) =>
-          `<a class="${s.range.days === n ? "cur" : ""}" href="/admin?days=${n}${isZh ? "&lang=zh" : ""}">${n}${isZh ? " 天" : "d"}</a>`,
-      )
-      .join("");
-    const card = (k: string, v: number | string) => `<div class="adm-card"><div class="k">${k}</div><div class="v">${v}</div></div>`;
-    const apiUrl = `/api/admin/stats?days=${s.range.days}`;
-    body = `
+  return `<!doctype html>
+<html lang="${isZh ? "zh-CN" : "en"}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>${isZh ? "管理后台" : "Admin"} · HostHTML.Online</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234f8cff'/%3E%3Cstop offset='1' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Cpath d='M20 20h24v6H26v6h14v6H26v6h18v6H20z' fill='%23fff'/%3E%3C/svg%3E" />
+<style>${BASE_CSS}${ADMIN_CSS}</style>
+</head>
+<body>
+  ${STATIC_NAV(isZh)}
+  <main class="wrap">${body}</main>
+</body>
+</html>`;
+}
+
+/** Overview page (/admin): cards + bar chart + daily table. */
+export function renderAdmin(opts: { lang?: string; admin?: boolean; stats?: AdminStatsData | null } = {}): string {
+  const isZh = opts.lang === "zh";
+  if (!opts.admin || !opts.stats) return adminGate(opts.lang);
+  const s = opts.stats;
+  const maxPv = Math.max(1, ...s.daily.map((d) => d.pv));
+  const bars = s.daily
+    .map((d) => {
+      const pct = d.pv === 0 ? 2 : Math.max(4, Math.round((d.pv / maxPv) * 100));
+      return `<div class="adm-bar${d.pv === 0 ? " zero" : ""}" style="height:${pct}%" title="${d.date} · PV ${d.pv} · UV ${d.uv} · +${d.newUsers}"></div>`;
+    })
+    .join("");
+  const rows = [...s.daily]
+    .reverse()
+    .map((d) => `<tr><td>${d.date}</td><td class="adm-num">${d.pv}</td><td class="adm-num">${d.uv}</td><td class="adm-num">${d.newUsers}</td></tr>`)
+    .join("");
+  const rangeLinks = [7, 30, 90, 180]
+    .map(
+      (n) =>
+        `<a class="${s.range.days === n ? "cur" : ""}" href="/admin?days=${n}${isZh ? "&lang=zh" : ""}">${n}${isZh ? " 天" : "d"}</a>`,
+    )
+    .join("");
+  const card = (k: string, v: number | string) => `<div class="adm-card"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  const apiUrl = `/api/admin/stats?days=${s.range.days}`;
+  const content = `
     <div class="doc-hero" style="text-align:left;padding:0 0 6px;">
       <h1 style="margin:0;">${isZh ? "访问统计" : "Site stats"}</h1>
       <p class="muted" style="margin:6px 0 0;">${s.range.from} → ${s.range.to} · JSON API: <a href="${apiUrl}">${apiUrl}</a></p>
@@ -1906,7 +2004,7 @@ export function renderAdmin(opts: { lang?: string; admin?: boolean; stats?: Admi
       ${card(isZh ? "总 PV" : "PV (all time)", s.totals.pvAllTime)}
       ${card(isZh ? "总 UV" : "UV (all time)", s.totals.uvAllTime)}
       ${card(isZh ? "注册用户" : "Users", s.totals.users)}
-      ${card(isZh ? "活跃 Agent" : "Active agents", s.totals.activeAgents)}
+      ${card(isZh ? "有效 Agent" : "Active agents", s.totals.activeAgents)}
       ${card(isZh ? "公开页面" : "Public pages", s.totals.publicPages)}
       ${card(isZh ? `近 ${s.range.days} 天 PV` : `PV (${s.range.days}d)`, s.daily.reduce((a, d) => a + d.pv, 0))}
       ${card(isZh ? `近 ${s.range.days} 天 UV` : `UV (${s.range.days}d)`, s.daily.reduce((a, d) => a + d.uv, 0))}
@@ -1916,25 +2014,229 @@ export function renderAdmin(opts: { lang?: string; admin?: boolean; stats?: Admi
     <h2 style="margin:26px 0 10px;font-size:17px;">${isZh ? "每日明细" : "Daily detail"}</h2>
     <div class="adm-tbl-wrap">
       <table class="doc-tbl">
-        <thead><tr><th>${isZh ? "日期 (UTC)" : "Date (UTC)"}</th><th>PV</th><th>UV</th><th>${isZh ? "新增用户" : "New users"}</th></tr></thead>
+        <thead><tr><th>${isZh ? "日期 (UTC)" : "Date (UTC)"}</th><th class="adm-num">PV</th><th class="adm-num">UV</th><th class="adm-num">${isZh ? "新增用户" : "New users"}</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>`;
-  }
+  return admLayout({ lang: opts.lang, title: isZh ? "访问统计 · HostHTML 管理" : "Site stats · HostHTML Admin", active: "overview", content });
+}
 
-  return `<!doctype html>
-<html lang="${isZh ? "zh-CN" : "en"}">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="robots" content="noindex, nofollow" />
-<title>${title}</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234f8cff'/%3E%3Cstop offset='1' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Cpath d='M20 20h24v6H26v6h14v6H26v6h18v6H20z' fill='%23fff'/%3E%3C/svg%3E" />
-<style>${BASE_CSS}${ADMIN_CSS}</style>
-</head>
-<body>
-  ${STATIC_NAV(isZh)}
-  <main class="wrap">${body}</main>
-</body>
-</html>`;
+/** Users list (/admin/users): every real user and how many pages they own. */
+export function renderAdminUsers(opts: {
+  lang?: string;
+  admin?: boolean;
+  users?: Array<{
+    id: string;
+    name: string;
+    email: string;
+    subdomain: string | null;
+    createdAt: number;
+    pageCount: number;
+    totalSize: number;
+  }>;
+}): string {
+  const isZh = opts.lang === "zh";
+  if (!opts.admin || !opts.users) return adminGate(opts.lang);
+  const totalPages = opts.users.reduce((a, u) => a + u.pageCount, 0);
+  const withPages = opts.users.filter((u) => u.pageCount > 0).length;
+  const rows = opts.users
+    .map(
+      (u, i) => `<tr>
+        <td class="adm-num">${i + 1}</td>
+        <td><strong>${esc(u.name || "—")}</strong><div class="muted">${esc(u.email)}</div></td>
+        <td>${u.subdomain ? `<a href="https://${esc(u.subdomain)}.hosthtml.online" target="_blank" rel="noopener">${esc(u.subdomain)}</a>` : '<span class="muted">—</span>'}</td>
+        <td class="adm-num">${u.pageCount}</td>
+        <td class="adm-num" title="${u.totalSize} B">${fmtBytes(u.totalSize)}</td>
+        <td class="adm-mono">${fmtTime(u.createdAt)}</td>
+      </tr>`,
+    )
+    .join("");
+  const content = `
+    <div class="doc-hero" style="text-align:left;padding:0 0 10px;">
+      <h1 style="margin:0;">${isZh ? "用户列表" : "Users"}</h1>
+      <p class="muted" style="margin:6px 0 0;">${isZh
+        ? `共 ${opts.users.length} 个用户，其中 ${withPages} 个有文档，合计 ${totalPages} 个文档。按注册时间倒序。`
+        : `${opts.users.length} users, ${withPages} with pages, ${totalPages} pages total. Newest first.`}</p>
+    </div>
+    <div class="adm-tbl-wrap">
+      <table class="doc-tbl">
+        <thead><tr>
+          <th class="adm-num">#</th>
+          <th>${isZh ? "用户" : "User"}</th>
+          <th>${isZh ? "子域名" : "Subdomain"}</th>
+          <th class="adm-num">${isZh ? "文档数" : "Pages"}</th>
+          <th class="adm-num">${isZh ? "总大小" : "Total size"}</th>
+          <th>${isZh ? "注册时间 (UTC)" : "Joined (UTC)"}</th>
+        </tr></thead>
+        <tbody>${rows || `<tr><td colspan="6" class="muted">${isZh ? "暂无用户" : "No users yet"}</td></tr>`}</tbody>
+      </table>
+    </div>`;
+  return admLayout({ lang: opts.lang, title: isZh ? "用户列表 · HostHTML 管理" : "Users · HostHTML Admin", active: "users", content });
+}
+
+/** Agents list (/admin/agents): self-registered agents and their page counts. */
+export function renderAdminAgents(opts: {
+  lang?: string;
+  admin?: boolean;
+  agents?: Array<{
+    id: string;
+    name: string;
+    email: string | null;
+    description: string | null;
+    tokenPrefix: string;
+    lastUsedAt: number | null;
+    createdAt: number;
+    revokedAt: number | null;
+    pageCount: number;
+  }>;
+}): string {
+  const isZh = opts.lang === "zh";
+  if (!opts.admin || !opts.agents) return adminGate(opts.lang);
+  const active = opts.agents.filter((a) => !a.revokedAt).length;
+  const totalPages = opts.agents.reduce((a, g) => a + g.pageCount, 0);
+  const rows = opts.agents
+    .map(
+      (a, i) => `<tr>
+        <td class="adm-num">${i + 1}</td>
+        <td><strong>${esc(a.name)}</strong><div class="adm-mono">${esc(a.id)}</div></td>
+        <td>${a.email ? esc(a.email) : '<span class="muted">—</span>'}${a.description ? `<div class="muted">${esc(a.description)}</div>` : ""}</td>
+        <td><span class="adm-mono">${esc(a.tokenPrefix)}…</span></td>
+        <td class="adm-num">${a.pageCount}</td>
+        <td class="adm-mono">${a.lastUsedAt ? fmtTime(a.lastUsedAt) : "—"}</td>
+        <td>${a.revokedAt ? `<span class="adm-tag rev">${isZh ? "已撤销" : "revoked"}</span>` : `<span class="adm-tag pub">${isZh ? "有效" : "active"}</span>`}</td>
+        <td class="adm-mono">${fmtTime(a.createdAt)}</td>
+      </tr>`,
+    )
+    .join("");
+  const content = `
+    <div class="doc-hero" style="text-align:left;padding:0 0 10px;">
+      <h1 style="margin:0;">${isZh ? "Agent 列表" : "Agents"}</h1>
+      <p class="muted" style="margin:6px 0 0;">${isZh
+        ? `共 ${opts.agents.length} 个 Agent，有效 ${active} 个，合计 ${totalPages} 个文档。按注册时间倒序。`
+        : `${opts.agents.length} agents, ${active} active, ${totalPages} pages total. Newest first.`}</p>
+    </div>
+    <div class="adm-tbl-wrap">
+      <table class="doc-tbl">
+        <thead><tr>
+          <th class="adm-num">#</th>
+          <th>${isZh ? "Agent" : "Agent"}</th>
+          <th>${isZh ? "联系 / 说明" : "Contact / description"}</th>
+          <th>Token</th>
+          <th class="adm-num">${isZh ? "文档数" : "Pages"}</th>
+          <th>${isZh ? "最近使用 (UTC)" : "Last used (UTC)"}</th>
+          <th>${isZh ? "状态" : "Status"}</th>
+          <th>${isZh ? "创建时间 (UTC)" : "Created (UTC)"}</th>
+        </tr></thead>
+        <tbody>${rows || `<tr><td colspan="8" class="muted">${isZh ? "暂无 Agent" : "No agents yet"}</td></tr>`}</tbody>
+      </table>
+    </div>`;
+  return admLayout({ lang: opts.lang, title: isZh ? "Agent 列表 · HostHTML 管理" : "Agents · HostHTML Admin", active: "agents", content });
+}
+
+type AdminPageSortKey = "size" | "updated" | "created" | "title";
+
+/** Pages list (/admin/pages): every hosted document with size, sortable + paged. */
+export function renderAdminPages(opts: {
+  lang?: string;
+  admin?: boolean;
+  list?: {
+    rows: Array<{
+      id: string;
+      title: string;
+      slug: string;
+      subdomain: string | null;
+      size: number;
+      isPublic: boolean;
+      createdAt: number;
+      updatedAt: number;
+      ownerId: string | null;
+      ownerEmail: string | null;
+      ownerName: string | null;
+    }>;
+    total: number;
+    page: number;
+    perPage: number;
+    totalPages: number;
+    sort: AdminPageSortKey;
+    dir: "asc" | "desc";
+  };
+}): string {
+  const isZh = opts.lang === "zh";
+  if (!opts.admin || !opts.list) return adminGate(opts.lang);
+  const L = opts.list;
+  const href = (sort: AdminPageSortKey, dir: "asc" | "desc", page = 1): string => {
+    const p = new URLSearchParams();
+    p.set("sort", sort);
+    p.set("dir", dir);
+    if (page > 1) p.set("page", String(page));
+    if (isZh) p.set("lang", "zh");
+    return `/admin/pages?${p.toString()}`;
+  };
+  // Clicking the active sort column flips direction; another column starts desc
+  // (asc for title).
+  const sortHeader = (key: AdminPageSortKey, label: string, numeric = false): string => {
+    const cur = L.sort === key;
+    const nextDir: "asc" | "desc" = cur ? (L.dir === "asc" ? "desc" : "asc") : key === "title" ? "asc" : "desc";
+    const arrow = cur ? (L.dir === "asc" ? " ↑" : " ↓") : "";
+    return `<th class="${numeric ? "adm-num" : ""}"><a class="${cur ? "cur" : ""}" href="${href(key, nextDir)}">${label}${arrow}</a></th>`;
+  };
+  const quick = ([
+    ["size", "desc", isZh ? "大小：大 → 小" : "Size: large → small"],
+    ["size", "asc", isZh ? "大小：小 → 大" : "Size: small → large"],
+    ["updated", "desc", isZh ? "最近更新" : "Recently updated"],
+    ["created", "desc", isZh ? "最新创建" : "Newest created"],
+  ] as Array<[AdminPageSortKey, "asc" | "desc", string]>)
+    .map(([s, d, label]) => `<a class="${L.sort === s && L.dir === d ? "cur" : ""}" href="${href(s, d)}">${label}</a>`)
+    .join("");
+
+  const rows = L.rows
+    .map(
+      (p) => `<tr>
+        <td>
+          <a href="/p/${esc(p.id)}" target="_blank" rel="noopener"><strong>${esc(p.title || "(untitled)")}</strong></a>
+          <div class="adm-mono">${esc(p.id)}${p.subdomain ? ` · ${esc(p.subdomain)}.hosthtml.online` : ""}</div>
+        </td>
+        <td>${p.ownerEmail ? `${esc(p.ownerName || "")}<div class="muted">${esc(p.ownerEmail)}</div>` : '<span class="muted">—</span>'}</td>
+        <td class="adm-num" title="${p.size} B">${fmtBytes(p.size)}</td>
+        <td>${p.isPublic ? `<span class="adm-tag pub">${isZh ? "公开" : "public"}</span>` : `<span class="adm-tag">${isZh ? "私有" : "private"}</span>`}</td>
+        <td class="adm-mono">${fmtTime(p.createdAt)}</td>
+        <td class="adm-mono">${fmtTime(p.updatedAt)}</td>
+      </tr>`,
+    )
+    .join("");
+
+  const pageLink = (n: number, label: string, off: boolean): string =>
+    off ? `<a class="off">${label}</a>` : `<a href="${href(L.sort, L.dir, n)}">${label}</a>`;
+  const pager =
+    L.totalPages > 1
+      ? `<div class="adm-pager">
+          ${pageLink(L.page - 1, isZh ? "← 上一页" : "← Prev", L.page <= 1)}
+          <span class="muted">${isZh ? `第 ${L.page} / ${L.totalPages} 页` : `Page ${L.page} / ${L.totalPages}`}</span>
+          ${pageLink(L.page + 1, isZh ? "下一页 →" : "Next →", L.page >= L.totalPages)}
+        </div>`
+      : "";
+
+  const content = `
+    <div class="doc-hero" style="text-align:left;padding:0 0 10px;">
+      <h1 style="margin:0;">${isZh ? "文档列表" : "Pages"}</h1>
+      <p class="muted" style="margin:6px 0 0;">${isZh
+        ? `共 ${L.total} 个文档，当前 ${L.sort} ${L.dir === "asc" ? "升序" : "降序"}，每页 ${L.perPage} 条。`
+        : `${L.total} pages, sorted by ${L.sort} ${L.dir}, ${L.perPage} per page.`}</p>
+    </div>
+    <div class="adm-links">${quick}</div>
+    <div class="adm-tbl-wrap">
+      <table class="doc-tbl">
+        <thead><tr>
+          ${sortHeader("title", isZh ? "文档" : "Page")}
+          <th>${isZh ? "所有者" : "Owner"}</th>
+          ${sortHeader("size", isZh ? "大小" : "Size", true)}
+          <th>${isZh ? "状态" : "Status"}</th>
+          ${sortHeader("created", isZh ? "创建时间 (UTC)" : "Created (UTC)")}
+          ${sortHeader("updated", isZh ? "更新时间 (UTC)" : "Updated (UTC)")}
+        </tr></thead>
+        <tbody>${rows || `<tr><td colspan="6" class="muted">${isZh ? "暂无文档" : "No pages yet"}</td></tr>`}</tbody>
+      </table>
+    </div>
+    ${pager}`;
+  return admLayout({ lang: opts.lang, title: isZh ? "文档列表 · HostHTML 管理" : "Pages · HostHTML Admin", active: "pages", content });
 }
