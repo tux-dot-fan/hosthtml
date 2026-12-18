@@ -82,7 +82,8 @@ app.use("*", async (c, next) => {
     const ip = c.req.header("cf-connecting-ip") || "unknown";
     const host = c.req.header("host") || "";
     const referer = c.req.header("referer") || null;
-    c.executionCtx.waitUntil(recordPageview(c.env, { ip, host, path, referer }));
+    const country = c.req.header("cf-ipcountry") || null;
+    c.executionCtx.waitUntil(recordPageview(c.env, { ip, host, path, referer, country }));
   } catch {
     // stats must never break a request
   }

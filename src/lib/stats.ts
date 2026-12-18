@@ -36,10 +36,17 @@ export async function hashVisitor(ip: string, salt: string): Promise<string> {
     .join("");
 }
 
+/** ISO country code from cf-ipcountry; XX/T1/empty become null (unknown). */
+export function normalizeCountry(v: string | null | undefined): string | null {
+  const c = (v || "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c) || c === "XX") return null;
+  return c;
+}
+
 /** Record one pageview. Fire-and-forget (caller uses waitUntil). Never throws. */
 export async function recordPageview(
   env: Env,
-  info: { ip: string; host: string; path: string; referer?: string | null },
+  info: { ip: string; host: string; path: string; referer?: string | null; country?: string | null },
 ): Promise<void> {
   try {
     const now = Date.now();
@@ -54,6 +61,7 @@ export async function recordPageview(
       path: info.path.slice(0, 300),
       refHost,
       source,
+      country: normalizeCountry(info.country),
     });
     if (Math.random() < PRUNE_PROBABILITY) {
       const cutoff = utcDate(now - RETENTION_DAYS * 86400000);

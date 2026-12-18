@@ -1993,6 +1993,23 @@ const ADMIN_CSS = `
   .adm-page-link:hover { color:var(--accent); }
   .adm-page-plain { font-weight:600; }
 
+  /* Country pie */
+  .adm-pie { display:grid; grid-template-columns: 200px minmax(0, 1fr); gap:28px; align-items:center; }
+  .adm-pie svg { width:188px; height:188px; display:block; margin:0 auto; }
+  .adm-pie .c-total { font-family:'Space Grotesk',sans-serif; font-size:7px; font-weight:700; fill:var(--text); }
+  .adm-pie .c-sub { font-family:'JetBrains Mono',monospace; font-size:2.6px; fill:var(--muted); letter-spacing:.04em; }
+  .adm-legend { display:flex; flex-direction:column; gap:2px; }
+  .adm-legend-row { display:grid; grid-template-columns: 12px minmax(90px, 1fr) 46px 46px 50px; align-items:center; gap:10px; font-size:13px; padding:6px 0; border-bottom:1px solid var(--border); }
+  .adm-legend-row:last-child { border-bottom:0; }
+  .adm-legend-row .sw { width:10px; height:10px; border-radius:3px; }
+  .adm-legend-row .nm { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .adm-legend-row .nm small { font-family:'JetBrains Mono',monospace; font-weight:400; color:var(--muted); font-size:11px; margin-left:6px; }
+  .adm-legend-row .n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .adm-legend-row .n.muted { color:var(--muted); }
+  .adm-legend-head { display:grid; grid-template-columns: 12px minmax(90px, 1fr) 46px 46px 50px; gap:10px; font-size:10.5px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); padding:0 0 6px; border-bottom:1px solid var(--border); }
+  .adm-legend-head .n { text-align:right; }
+  @media (max-width: 720px) { .adm-pie { grid-template-columns: 1fr; } }
+
   /* Gate */
   .adm-gate { max-width:420px; margin:90px auto; text-align:center; border:1px solid var(--border); border-radius:16px; padding:40px 30px; background:var(--bg-elev); }
   .adm-gate .ico { width:46px; height:46px; border-radius:13px; margin:0 auto 14px; background:var(--hero-grad); display:flex; align-items:center; justify-content:center; color:#fff; }
@@ -2500,6 +2517,46 @@ function pageHostLine(p: TrafficPageRow): string {
   return `${sub}.hosthtml.online${p.path === "/" ? "" : p.path}`;
 }
 
+const COUNTRY_NAMES: Record<string, [string, string]> = {
+  US: ["美国", "United States"], CN: ["中国", "China"], HK: ["中国香港", "Hong Kong"], TW: ["中国台湾", "Taiwan"],
+  MO: ["中国澳门", "Macao"], JP: ["日本", "Japan"], KR: ["韩国", "South Korea"], SG: ["新加坡", "Singapore"],
+  GB: ["英国", "United Kingdom"], DE: ["德国", "Germany"], FR: ["法国", "France"], CA: ["加拿大", "Canada"],
+  AU: ["澳大利亚", "Australia"], IN: ["印度", "India"], BR: ["巴西", "Brazil"], RU: ["俄罗斯", "Russia"],
+  NL: ["荷兰", "Netherlands"], ES: ["西班牙", "Spain"], IT: ["意大利", "Italy"], SE: ["瑞典", "Sweden"],
+  CH: ["瑞士", "Switzerland"], PL: ["波兰", "Poland"], UA: ["乌克兰", "Ukraine"], TR: ["土耳其", "Türkiye"],
+  VN: ["越南", "Vietnam"], TH: ["泰国", "Thailand"], MY: ["马来西亚", "Malaysia"], ID: ["印度尼西亚", "Indonesia"],
+  PH: ["菲律宾", "Philippines"], MX: ["墨西哥", "Mexico"], AR: ["阿根廷", "Argentina"], ZA: ["南非", "South Africa"],
+  AE: ["阿联酋", "United Arab Emirates"], SA: ["沙特阿拉伯", "Saudi Arabia"], IL: ["以色列", "Israel"],
+  EG: ["埃及", "Egypt"], NG: ["尼日利亚", "Nigeria"], KE: ["肯尼亚", "Kenya"], NZ: ["新西兰", "New Zealand"],
+  IE: ["爱尔兰", "Ireland"], PT: ["葡萄牙", "Portugal"], GR: ["希腊", "Greece"],
+  RO: ["罗马尼亚", "Romania"], HU: ["匈牙利", "Hungary"], AT: ["奥地利", "Austria"], BE: ["比利时", "Belgium"],
+  DK: ["丹麦", "Denmark"], NO: ["挪威", "Norway"], FI: ["芬兰", "Finland"], CL: ["智利", "Chile"],
+  CO: ["哥伦比亚", "Colombia"], PE: ["秘鲁", "Peru"], PK: ["巴基斯坦", "Pakistan"], BD: ["孟加拉国", "Bangladesh"],
+  IR: ["伊朗", "Iran"], IQ: ["伊拉克", "Iraq"], KZ: ["哈萨克斯坦", "Kazakhstan"], LU: ["卢森堡", "Luxembourg"],
+  CZ: ["捷克", "Czechia"], SK: ["斯洛伐克", "Slovakia"], BG: ["保加利亚", "Bulgaria"], HR: ["克罗地亚", "Croatia"],
+  RS: ["塞尔维亚", "Serbia"], LT: ["立陶宛", "Lithuania"], LV: ["拉脱维亚", "Latvia"], EE: ["爱沙尼亚", "Estonia"],
+  SI: ["斯洛文尼亚", "Slovenia"], IS: ["冰岛", "Iceland"], CY: ["塞浦路斯", "Cyprus"], MA: ["摩洛哥", "Morocco"],
+  TN: ["突尼斯", "Tunisia"], DZ: ["阿尔及利亚", "Algeria"], GH: ["加纳", "Ghana"], ET: ["埃塞俄比亚", "Ethiopia"],
+  TZ: ["坦桑尼亚", "Tanzania"], UG: ["乌干达", "Uganda"], LK: ["斯里兰卡", "Sri Lanka"], NP: ["尼泊尔", "Nepal"],
+  MM: ["缅甸", "Myanmar"], KH: ["柬埔寨", "Cambodia"], LA: ["老挝", "Laos"], MN: ["蒙古", "Mongolia"],
+  T1: ["Tor 网络", "Tor network"],
+};
+
+function countryName(code: string, isZh: boolean): string {
+  if (code === "unknown") return isZh ? "未知" : "Unknown";
+  const hit = COUNTRY_NAMES[code];
+  return hit ? (isZh ? hit[0] : hit[1]) : code;
+}
+
+const PIE_COLORS = ["#4f8cff", "#7c5cff", "#1a7f37", "#d29922", "#cf222e", "#0969da", "#bf3989", "#0f766e", "#953800"];
+
+function pieLabel(code: string, isZh: boolean): string {
+  if (code === "other") return isZh ? "其他" : "Other";
+  if (code === "unknown") return isZh ? "未知" : "Unknown";
+  const name = countryName(code, isZh);
+  return isZh ? `${name} ${code}` : name;
+}
+
 /** Traffic analytics page (/admin/traffic): sources, referrers, top pages, daily page detail. */
 export function renderTraffic(opts: { lang?: string; admin?: boolean; data?: TrafficData | null } = {}): string {
   const isZh = opts.lang === "zh";
@@ -2529,6 +2586,64 @@ export function renderTraffic(opts: { lang?: string; admin?: boolean; data?: Tra
           </div>`;
         })
         .join("")
+    : `<div class="adm-empty">${isZh ? "所选时间段内还没有访问数据" : "No visits in this period yet"}</div>`;
+
+  // --- Country pie (donut, top 8 + Other) ---
+  const cList = D.countries;
+  const topC = cList.slice(0, 8);
+  const restC = cList.slice(8);
+  const pieSlices: { key: string; label: string; pv: number; uv: number; share: number; color: string }[] = topC.map((c, i) => ({
+    key: c.code,
+    label: pieLabel(c.code, isZh),
+    pv: c.pv,
+    uv: c.uv,
+    share: c.share,
+    color: PIE_COLORS[i % PIE_COLORS.length],
+  }));
+  if (restC.length) {
+    const pv = restC.reduce((a, c) => a + c.pv, 0);
+    const uv = restC.reduce((a, c) => a + c.uv, 0);
+    pieSlices.push({
+      key: "other",
+      label: pieLabel("other", isZh),
+      pv,
+      uv,
+      share: D.totals.pv > 0 ? pv / D.totals.pv : 0,
+      color: "#8b949e",
+    });
+  }
+  let accPct = 0;
+  const pieSegs = pieSlices
+    .map((sl) => {
+      const p = Math.max(0, Math.min(100, sl.share * 100));
+      const seg = `<circle cx="21" cy="21" r="15.9155" fill="none" stroke="${sl.color}" stroke-width="5.2" stroke-dasharray="${(p - 0.35 > 0.6 ? p - 0.35 : p).toFixed(3)} ${(100 - (p - 0.35 > 0.6 ? p - 0.35 : p)).toFixed(3)}" stroke-dashoffset="${(-accPct).toFixed(3)}" transform="rotate(-90 21 21)"><title>${esc(sl.label)} · ${sl.pv} PV · ${(sl.share * 100).toFixed(1)}%</title></circle>`;
+      accPct += p;
+      return seg;
+    })
+    .join("");
+  const pieHtml = pieSlices.length
+    ? `<div class="adm-pie">
+        <svg viewBox="0 0 42 42" role="img" aria-label="${isZh ? "访问来源国家饼图" : "Visits by country pie chart"}">
+          <circle cx="21" cy="21" r="15.9155" fill="none" stroke="var(--bg-soft)" stroke-width="5.2" />
+          ${pieSegs}
+          <text x="21" y="20.4" text-anchor="middle" class="c-total">${D.totals.pv}</text>
+          <text x="21" y="24.3" text-anchor="middle" class="c-sub">PV</text>
+        </svg>
+        <div class="adm-legend">
+          <div class="adm-legend-head"><span></span><span>${isZh ? "国家 / 地区" : "Country / region"}</span><span class="n">PV</span><span class="n">UV</span><span class="n">${isZh ? "占比" : "Share"}</span></div>
+          ${pieSlices
+            .map(
+              (sl) => `<div class="adm-legend-row">
+                <span class="sw" style="background:${sl.color}"></span>
+                <span class="nm">${esc(sl.label)}${sl.key === "other" || sl.key === "unknown" ? "" : `<small>${esc(sl.key)}</small>`}</span>
+                <span class="n">${sl.pv}</span>
+                <span class="n">${sl.uv}</span>
+                <span class="n muted">${(sl.share * 100).toFixed(1)}%</span>
+              </div>`,
+            )
+            .join("")}
+        </div>
+      </div>`
     : `<div class="adm-empty">${isZh ? "所选时间段内还没有访问数据" : "No visits in this period yet"}</div>`;
 
   // --- External referrers ---
@@ -2612,6 +2727,13 @@ export function renderTraffic(opts: { lang?: string; admin?: boolean; data?: Tra
         <span class="sub">${isZh ? "按 Referer 归类：无来源 = 直接访问；站内链接 = 站内跳转" : "Classified from the Referer header: none = direct, same-site = internal"}</span>
       </div>
       <div class="adm-panel-b"><div class="adm-src">${srcRows}</div></div>
+    </div>
+    <div class="adm-panel">
+      <div class="adm-panel-h">
+        <h2>${isZh ? "访问来源国家" : "Visitor countries"}</h2>
+        <span class="sub">${isZh ? "按 Cloudflare 边缘提供的国家代码统计；旧数据无此字段显示为未知" : "Country from Cloudflare's cf-ipcountry at the edge; older rows show as Unknown"}</span>
+      </div>
+      <div class="adm-panel-b">${pieHtml}</div>
     </div>
     <div class="adm-panel">
       <div class="adm-panel-h">

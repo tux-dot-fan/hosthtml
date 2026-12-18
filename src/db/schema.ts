@@ -119,6 +119,7 @@ export const pageview = sqliteTable(
     path: text("path").notNull(),         // request pathname
     refHost: text("refHost"),             // referring hostname only (NULL = direct/internal or pre-0008)
     source: text("source"),               // direct|internal|search|social|ai|referral (NULL = pre-0008)
+    country: text("country"),             // ISO 3166-1 alpha-2 country code from cf-ipcountry (NULL = unknown/pre-0009)
   },
   (t) => [index("idx_pageview_date").on(t.date), index("idx_pageview_date_visitor").on(t.date, t.visitor)],
 );

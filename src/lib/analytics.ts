@@ -30,10 +30,19 @@ export interface TrafficDaily {
   pages: TrafficPageRow[];
 }
 
+export interface TrafficCountry {
+  /** ISO 3166-1 alpha-2, or "unknown" for rows without country info. */
+  code: string;
+  pv: number;
+  uv: number;
+  share: number;
+}
+
 export interface TrafficData {
   range: { days: number; from: string; to: string };
   totals: { pv: number; uv: number; pages: number };
   sources: { source: SourceKey; pv: number; uv: number; share: number }[];
+  countries: TrafficCountry[];
   referrers: { host: string; source: SourceKey; pv: number; uv: number }[];
   pages: TrafficPageRow[];
   daily: TrafficDaily[];
@@ -166,6 +175,23 @@ export async function getTraffic(env: Env, days = 30): Promise<TrafficData> {
     return { source: k, pv: v.pv, uv: v.uv, share: totalPv > 0 ? v.pv / totalPv : 0 };
   }).filter((s) => s.pv > 0);
 
+  // --- Countries (old rows / edge-unknown become "unknown") ---
+  const countryRows = await db
+    .select({
+      code: sql<string>`coalesce(${pv.country}, 'unknown')`,
+      pv: sql<number>`count(*)`,
+      uv: sql<number>`count(distinct ${pv.visitor})`,
+    })
+    .from(pv)
+    .where(inRange)
+    .groupBy(sql`coalesce(${pv.country}, 'unknown')`)
+    .orderBy(desc(sql`count(*)`))
+    .all();
+  const countries: TrafficCountry[] = countryRows.map((r) => {
+    const v = num(r.pv);
+    return { code: r.code === "unknown" ? "unknown" : String(r.code).toUpperCase(), pv: v, uv: num(r.uv), share: totalPv > 0 ? v / totalPv : 0 };
+  });
+
   // --- Top referring hosts (external only) ---
   const refRows = await db
     .select({
@@ -257,6 +283,7 @@ export async function getTraffic(env: Env, days = 30): Promise<TrafficData> {
     range: { days, from, to },
     totals: { pv: totalPv, uv: totalUv, pages: num(tot?.pages) },
     sources,
+    countries,
     referrers,
     pages,
     daily,
