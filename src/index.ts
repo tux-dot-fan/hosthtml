@@ -82,7 +82,11 @@ app.use("*", async (c, next) => {
     const ip = c.req.header("cf-connecting-ip") || "unknown";
     const host = c.req.header("host") || "";
     const referer = c.req.header("referer") || null;
-    const country = c.req.header("cf-ipcountry") || null;
+    // In Workers the visitor country is on the CF properties object, not a
+    // request header (cf-ipcountry is only added on the way to origins).
+    // Keep the header as a fallback (local dev / tests can set it).
+    const cf = (c.req.raw as Request & { cf?: { country?: string } }).cf;
+    const country = cf?.country || c.req.header("cf-ipcountry") || null;
     c.executionCtx.waitUntil(recordPageview(c.env, { ip, host, path, referer, country }));
   } catch {
     // stats must never break a request
