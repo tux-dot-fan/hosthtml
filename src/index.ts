@@ -298,11 +298,27 @@ app.get("/p/:id", async (c) => {
 });
 
 // --- Admin stats: daily visits (PV/UV) + user growth ---
-// Protected by the ADMIN_TOKEN secret: header `x-admin-token` or ?key=.
+// Access: a signed-in Google account whose email is in ADMIN_EMAILS (comma
+// separated), or — when the optional ADMIN_TOKEN secret is configured — a
+// matching `x-admin-token` header / ?key= for scripts.
 app.get("/admin/stats", async (c) => {
   const token = c.req.header("x-admin-token") || c.req.query("key") || "";
-  if (!c.env.ADMIN_TOKEN || !token || token !== c.env.ADMIN_TOKEN) {
-    return c.json({ error: "unauthorized" }, 401);
+  const tokenOk = !!c.env.ADMIN_TOKEN && token === c.env.ADMIN_TOKEN;
+  if (!tokenOk) {
+    let email = "";
+    try {
+      const session = await c.get("auth").api.getSession({ headers: c.req.raw.headers });
+      email = (session?.user?.email || "").toLowerCase();
+    } catch {
+      email = "";
+    }
+    const admins = (c.env.ADMIN_EMAILS || "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (!email || !admins.includes(email)) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
   }
   const days = Math.min(180, Math.max(1, parseInt(c.req.query("days") || "30", 10) || 30));
   return c.json(await getStats(c.env, days));

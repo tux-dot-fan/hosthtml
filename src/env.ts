@@ -12,7 +12,10 @@ export interface Env {
 
   // vars (from wrangler.toml [vars])
   GOOGLE_CLIENT_ID: string;
+  // Comma-separated list of Google account emails allowed to read /admin/stats.
+  ADMIN_EMAILS: string;
 
-  // secrets — protects GET /admin/stats (sent as x-admin-token header or ?key=)
-  ADMIN_TOKEN: string;
+  // Optional legacy secret: when set, GET /admin/stats also accepts
+  // `x-admin-token: <ADMIN_TOKEN>` (or ?key=) for scripts without a session.
+  ADMIN_TOKEN?: string;
 }
