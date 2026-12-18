@@ -17,10 +17,12 @@ import {
   renderDocs,
   renderLanding,
   renderProfile,
+  renderTraffic,
   SITE_URL,
   type PublicPage,
 } from "./ui";
 import { listAdminAgents, listAdminPages, listAdminUsers } from "./lib/admin";
+import { getTraffic } from "./lib/analytics";
 import { createKeysRouter } from "./routes/keys";
 import { createV1Api } from "./routes/v1";
 import { renderAuthMd, renderProtectedResourceMetadata } from "./authmd";
@@ -79,7 +81,8 @@ app.use("*", async (c, next) => {
     if (isBotUserAgent(ua)) return;
     const ip = c.req.header("cf-connecting-ip") || "unknown";
     const host = c.req.header("host") || "";
-    c.executionCtx.waitUntil(recordPageview(c.env, { ip, host, path }));
+    const referer = c.req.header("referer") || null;
+    c.executionCtx.waitUntil(recordPageview(c.env, { ip, host, path, referer }));
   } catch {
     // stats must never break a request
   }
@@ -394,6 +397,30 @@ app.get("/admin/pages", async (c) => {
   return c.html(renderAdminPages({ lang, admin: isAdmin, list }));
 });
 app.get("/admin/pages/", (c) => c.redirect("/admin/pages", 301));
+
+// Traffic analytics: JSON API (session or optional token) + HTML page.
+app.get("/api/admin/traffic", async (c) => {
+  const token = c.req.header("x-admin-token") || c.req.query("key") || "";
+  const tokenOk = !!c.env.ADMIN_TOKEN && token === c.env.ADMIN_TOKEN;
+  if (!tokenOk) {
+    const email = await sessionEmail(c);
+    if (!email || !adminEmails(c.env).includes(email)) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+  }
+  const days = Math.min(180, Math.max(1, parseInt(c.req.query("days") || "30", 10) || 30));
+  return c.json(await getTraffic(c.env, days));
+});
+
+app.get("/admin/traffic", async (c) => {
+  const lang = c.req.query("lang") === "zh" ? "zh" : "en";
+  const email = await sessionEmail(c);
+  const isAdmin = !!email && adminEmails(c.env).includes(email);
+  const days = Math.min(180, Math.max(1, parseInt(c.req.query("days") || "30", 10) || 30));
+  const data = isAdmin ? await getTraffic(c.env, days) : null;
+  return c.html(renderTraffic({ lang, admin: isAdmin, data }));
+});
+app.get("/admin/traffic/", (c) => c.redirect("/admin/traffic", 301));
 
 // Old JSON path: send browsers to the dashboard.
 app.get("/admin/stats", (c) => {

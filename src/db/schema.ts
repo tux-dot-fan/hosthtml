@@ -117,6 +117,8 @@ export const pageview = sqliteTable(
     visitor: text("visitor").notNull(),   // salted SHA-256 hex (truncated) of client IP
     host: text("host").notNull(),         // request host
     path: text("path").notNull(),         // request pathname
+    refHost: text("refHost"),             // referring hostname only (NULL = direct/internal or pre-0008)
+    source: text("source"),               // direct|internal|search|social|ai|referral (NULL = pre-0008)
   },
   (t) => [index("idx_pageview_date").on(t.date), index("idx_pageview_date_visitor").on(t.date, t.visitor)],
 );

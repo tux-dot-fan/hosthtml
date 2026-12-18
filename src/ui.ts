@@ -1,6 +1,7 @@
 // Server-rendered HTML for HostHTML. The client JS (public/app.js) is inlined
 // into CLIENT_JS by scripts/inline.mjs before deploy.
 import { GTM_BODY, GTM_HEAD } from "./lib/gtm";
+import type { TrafficData, TrafficPageRow } from "./lib/analytics";
 
 // This placeholder is replaced by scripts/inline.mjs.
 export const CLIENT_JS = `// HostHTML app shell: login / pages list / create / edit / visibility.
@@ -1846,7 +1847,7 @@ export interface AdminStatsData {
   totals: { pvAllTime: number; uvAllTime: number; users: number; activeAgents: number; publicPages: number };
 }
 
-export type AdminActive = "overview" | "users" | "agents" | "pages";
+export type AdminActive = "overview" | "traffic" | "users" | "agents" | "pages";
 
 const ADMIN_CSS = `
   /* ---------- Admin console ---------- */
@@ -1961,6 +1962,37 @@ const ADMIN_CSS = `
   .adm-clear { height:32px; display:inline-flex; align-items:center; padding:0 6px; font-size:12.5px; color:var(--muted); text-decoration:none; }
   .adm-clear:hover { color:var(--text); }
 
+  /* Traffic analytics */
+  .adm-src { display:flex; flex-direction:column; gap:2px; }
+  .adm-src-row { display:grid; grid-template-columns: 132px 1fr 66px 56px 44px; align-items:center; gap:12px; padding:8px 0; font-size:13px; border-bottom:1px solid var(--border); }
+  .adm-src-row:last-child { border-bottom:0; }
+  .adm-src-row .nm { display:flex; align-items:center; gap:7px; font-weight:600; white-space:nowrap; }
+  .adm-dot { width:8px; height:8px; border-radius:50%; flex:none; background:var(--accent); }
+  .adm-dot.direct { background:#8b949e; }
+  .adm-dot.internal { background:#8473ff; }
+  .adm-dot.search { background:#1a7f37; }
+  .adm-dot.social { background:#d29922; }
+  .adm-dot.ai { background:#cf222e; }
+  .adm-dot.referral { background:#0969da; }
+  .adm-dot.unknown { background:#d8dee4; }
+  .adm-src-row .track { height:6px; border-radius:3px; background:var(--bg-soft); overflow:hidden; }
+  .adm-src-row .fill { height:100%; border-radius:3px; background:var(--accent); opacity:.85; }
+  .adm-src-row .n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .adm-src-row .n.muted { color:var(--muted); }
+  .adm-day { display:grid; grid-template-columns: 108px 92px 1fr; gap:12px; padding:11px 14px; border-bottom:1px solid var(--border); font-size:13px; align-items:start; }
+  .adm-day:last-child { border-bottom:0; }
+  .adm-day .d { font-family:'JetBrains Mono',ui-monospace,monospace; font-size:12px; color:var(--text); padding-top:2px; }
+  .adm-day .tot { font-size:12px; color:var(--muted); padding-top:3px; white-space:nowrap; }
+  .adm-day .tot b { color:var(--text); font-weight:600; }
+  .adm-chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .adm-chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; font-size:12px; padding:3px 9px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); text-decoration:none; line-height:1.5; }
+  .adm-chip b { font-weight:650; font-variant-numeric:tabular-nums; color:var(--accent); }
+  a.adm-chip:hover { border-color:var(--accent); }
+  .adm-chip .h { color:var(--muted); font-family:'JetBrains Mono',ui-monospace,monospace; font-size:10.5px; }
+  .adm-page-link { color:var(--text); text-decoration:none; font-weight:600; }
+  .adm-page-link:hover { color:var(--accent); }
+  .adm-page-plain { font-weight:600; }
+
   /* Gate */
   .adm-gate { max-width:420px; margin:90px auto; text-align:center; border:1px solid var(--border); border-radius:16px; padding:40px 30px; background:var(--bg-elev); }
   .adm-gate .ico { width:46px; height:46px; border-radius:13px; margin:0 auto 14px; background:var(--hero-grad); display:flex; align-items:center; justify-content:center; color:#fff; }
@@ -1978,6 +2010,7 @@ const ADMIN_CSS = `
 function admIcon(name: AdminActive): string {
   const p: Record<AdminActive, string> = {
     overview: '<path d="M3 14V10M7.5 14V6M12 14V8.5M16.5 14V3"/>',
+    traffic: '<circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2.2 2 3.3 4.4 3.3 7S12.2 15 10 17c-2.2-2-3.3-4.4-3.3-7S7.8 5 10 3z"/>',
     users: '<circle cx="9" cy="6.5" r="3"/><path d="M2.5 17c.6-3 3.2-4.6 6.5-4.6s5.9 1.6 6.5 4.6"/><path d="M16 5.2a2.8 2.8 0 010 5.2M17.5 16.9c-.2-1.8-.9-3.2-2-4.2"/>',
     agents: '<rect x="4" y="7" width="12" height="9" rx="2.5"/><path d="M12 7V4.5M9 11.5h.01M13 11.5h.01M2 10.5v2M18 10.5v2"/>',
     pages: '<path d="M5 3h7l4 4v10a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/><path d="M12 3v4h4M7 11h6M7 14h4"/>',
@@ -2044,6 +2077,7 @@ ${ADMIN_CSS}
     <aside class="adm-side">
       <div class="lbl">${isZh ? "导航" : "Manage"}</div>
       ${navItem("overview", "/admin", isZh ? "概览" : "Overview")}
+      ${navItem("traffic", "/admin/traffic", isZh ? "流量分析" : "Traffic")}
       ${navItem("users", "/admin/users", isZh ? "用户" : "Users")}
       ${navItem("agents", "/admin/agents", "Agents")}
       ${navItem("pages", "/admin/pages", isZh ? "文档" : "Pages")}
@@ -2437,4 +2471,188 @@ export function renderAdminPages(opts: {
       ${pager}
     </div>`;
   return admLayout({ lang: opts.lang, title: isZh ? "文档 · HostHTML 管理" : "Pages · HostHTML Admin", active: "pages", content });
+}
+
+
+const SOURCE_LABELS: Record<string, { zh: string; en: string }> = {
+  direct: { zh: "直接访问", en: "Direct" },
+  internal: { zh: "站内跳转", en: "Internal" },
+  search: { zh: "搜索引擎", en: "Search engines" },
+  social: { zh: "社交网络", en: "Social" },
+  ai: { zh: "AI 助手", en: "AI assistants" },
+  referral: { zh: "外部推荐", en: "Referrals" },
+  unknown: { zh: "未知（旧数据）", en: "Unknown (older)" },
+};
+
+function srcName(k: string, isZh: boolean): string {
+  return SOURCE_LABELS[k]?.[isZh ? "zh" : "en"] ?? k;
+}
+
+function pageLabel(p: TrafficPageRow, isZh: boolean): string {
+  const t = p.title || p.path || "/";
+  return t;
+}
+
+function pageHostLine(p: TrafficPageRow): string {
+  const host = p.host.toLowerCase().replace(/^www\./, "");
+  if (host === "hosthtml.online") return p.path;
+  const sub = host.endsWith(".hosthtml.online") ? host.slice(0, -".hosthtml.online".length) : host;
+  return `${sub}.hosthtml.online${p.path === "/" ? "" : p.path}`;
+}
+
+/** Traffic analytics page (/admin/traffic): sources, referrers, top pages, daily page detail. */
+export function renderTraffic(opts: { lang?: string; admin?: boolean; data?: TrafficData | null } = {}): string {
+  const isZh = opts.lang === "zh";
+  if (!opts.admin || !opts.data) return adminGate(opts.lang);
+  const D = opts.data;
+  const days = D.range.days;
+  const rangeLinks = [7, 30, 90, 180]
+    .map((n) => `<a class="${days === n ? "cur" : ""}" href="/admin/traffic?days=${n}${isZh ? "&lang=zh" : ""}">${n}${isZh ? " 天" : "d"}</a>`)
+    .join("");
+
+  const kpi = (k: string, v: number | string, s = "") =>
+    `<div class="adm-kpi"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
+  const perVisitor = D.totals.uv > 0 ? (D.totals.pv / D.totals.uv).toFixed(1) : "0";
+  const topSource = D.sources[0];
+
+  // --- Source distribution ---
+  const srcRows = D.sources.length
+    ? D.sources
+        .map((s) => {
+          const pct = Math.round(s.share * 1000) / 10;
+          return `<div class="adm-src-row">
+            <span class="nm"><span class="adm-dot ${esc(s.source)}"></span>${esc(srcName(s.source, isZh))}</span>
+            <div class="track"><div class="fill" style="width:${Math.max(pct, 1.5)}%"></div></div>
+            <span class="n">${s.pv} PV</span>
+            <span class="n">${s.uv} UV</span>
+            <span class="n muted">${pct}%</span>
+          </div>`;
+        })
+        .join("")
+    : `<div class="adm-empty">${isZh ? "所选时间段内还没有访问数据" : "No visits in this period yet"}</div>`;
+
+  // --- External referrers ---
+  const refRows = D.referrers.length
+    ? D.referrers
+        .map(
+          (r) => `<tr>
+            <td><span class="adm-mono" style="color:var(--text);font-size:12.5px;">${esc(r.host)}</span></td>
+            <td><span class="adm-pill ${r.source === "search" ? "pub" : r.source === "ai" ? "rev" : "priv"}">${esc(srcName(r.source, isZh))}</span></td>
+            <td class="r">${r.pv}</td>
+            <td class="r">${r.uv}</td>
+          </tr>`,
+        )
+        .join("")
+    : `<tr><td colspan="4" class="adm-empty">${isZh ? "暂无外部来源（直接访问或站内跳转）" : "No external referrers yet (direct / internal only)"}</td></tr>`;
+
+  // --- Top pages ---
+  const maxPagePv = Math.max(1, ...D.pages.map((p) => p.pv));
+  const pageRowsHtml = D.pages.length
+    ? D.pages
+        .map((p) => {
+          const pct = Math.max(3, Math.round((p.pv / maxPagePv) * 100));
+          const titleHtml = p.href
+            ? `<a class="adm-page-link" href="${esc(p.href)}" target="_blank" rel="noopener">${esc(pageLabel(p, isZh))}</a>`
+            : `<span class="adm-page-plain">${esc(pageLabel(p, isZh))}</span>`;
+          return `<tr>
+            <td>
+              <div>${titleHtml}</div>
+              <div class="adm-mono">${esc(pageHostLine(p))}</div>
+            </td>
+            <td class="r">${p.pv}</td>
+            <td class="r">${p.uv}</td>
+            <td class="r" style="width:170px;">
+              <div class="adm-size" title="${p.pv} PV / ${p.uv} UV">
+                <div class="track" style="width:96px;"><div class="fillbar" style="width:${pct}%"></div></div>
+              </div>
+            </td>
+          </tr>`;
+        })
+        .join("")
+    : `<tr><td colspan="4" class="adm-empty">${isZh ? "暂无访问的页面" : "No pages visited yet"}</td></tr>`;
+
+  // --- Daily: which pages were visited each day ---
+  const dayHtml = D.daily.length
+    ? D.daily
+        .map((d) => {
+          const chips = d.pages
+            .map((p) => {
+              const inner = `<span>${esc(pageLabel(p, isZh))}</span><b>×${p.pv}</b>${p.uv < p.pv ? `<span class="h">${p.uv} UV</span>` : ""}`;
+              return p.href
+                ? `<a class="adm-chip" href="${esc(p.href)}" target="_blank" rel="noopener" title="${esc(pageHostLine(p))}">${inner}</a>`
+                : `<span class="adm-chip" title="${esc(pageHostLine(p))}">${inner}</span>`;
+            })
+            .join("");
+          return `<div class="adm-day">
+            <span class="d">${d.date}</span>
+            <span class="tot"><b>${d.pv}</b> PV · <b>${d.uv}</b> UV</span>
+            <div class="adm-chips">${chips || `<span class="muted">—</span>`}</div>
+          </div>`;
+        })
+        .join("")
+    : `<div class="adm-empty">${isZh ? "暂无每日访问记录" : "No daily visits yet"}</div>`;
+
+  const content = `
+    <div class="adm-head">
+      <h1>${isZh ? "流量分析" : "Traffic"}</h1>
+      <p>${D.range.from} → ${D.range.to} (UTC)</p>
+      <span class="fill"></span>
+      <div class="adm-seg">${rangeLinks}</div>
+    </div>
+    <div class="adm-kpis">
+      ${kpi(isZh ? `近 ${days} 天 PV` : `PV · ${days}d`, D.totals.pv)}
+      ${kpi(isZh ? `近 ${days} 天 UV` : `UV · ${days}d`, D.totals.uv)}
+      ${kpi(isZh ? "被访问的页面" : "Pages visited", D.totals.pages)}
+      ${kpi(isZh ? "人均浏览" : "PV per visitor", perVisitor, isZh ? "PV ÷ UV" : "PV ÷ UV")}
+      ${kpi(isZh ? "主要来源" : "Top source", topSource ? `${Math.round(topSource.share * 100)}%` : "—", topSource ? srcName(topSource.source, isZh) : "")}
+    </div>
+    <div class="adm-panel">
+      <div class="adm-panel-h">
+        <h2>${isZh ? "访问来源" : "Traffic sources"}</h2>
+        <span class="sub">${isZh ? "按 Referer 归类：无来源 = 直接访问；站内链接 = 站内跳转" : "Classified from the Referer header: none = direct, same-site = internal"}</span>
+      </div>
+      <div class="adm-panel-b"><div class="adm-src">${srcRows}</div></div>
+    </div>
+    <div class="adm-panel">
+      <div class="adm-panel-h">
+        <h2>${isZh ? "外部来源站点" : "External referrers"}</h2>
+        <span class="sub">${isZh ? "只记录来源域名，不存完整 URL" : "Hostname only — full URLs and query strings are never stored"}</span>
+      </div>
+      <div class="adm-scroll">
+        <table class="adm-tbl">
+          <thead><tr>
+            <th>${isZh ? "来源站点" : "Referrer host"}</th>
+            <th>${isZh ? "类型" : "Type"}</th>
+            <th class="r">PV</th>
+            <th class="r">UV</th>
+          </tr></thead>
+          <tbody>${refRows}</tbody>
+        </table>
+      </div>
+    </div>
+    <div class="adm-panel">
+      <div class="adm-panel-h">
+        <h2>${isZh ? "热门页面" : "Top pages"}</h2>
+        <span class="sub">${isZh ? "同一时间段内被访问最多的页面（含站内页面与用户页面）" : "Most visited pages in this period (site pages and hosted user pages)"}</span>
+      </div>
+      <div class="adm-scroll">
+        <table class="adm-tbl">
+          <thead><tr>
+            <th>${isZh ? "页面" : "Page"}</th>
+            <th class="r">PV</th>
+            <th class="r">UV</th>
+            <th class="r">${isZh ? "相对热度" : "Relative"}</th>
+          </tr></thead>
+          <tbody>${pageRowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+    <div class="adm-panel">
+      <div class="adm-panel-h">
+        <h2>${isZh ? "每天被访问的页面" : "Pages visited per day"}</h2>
+        <span class="sub">${isZh ? "每天有哪些页面被看过，按 PV 倒序" : "Which pages were viewed each day, highest PV first"}</span>
+      </div>
+      ${dayHtml}
+    </div>`;
+  return admLayout({ lang: opts.lang, title: isZh ? "流量分析 · HostHTML 管理" : "Traffic · HostHTML Admin", active: "traffic", content });
 }

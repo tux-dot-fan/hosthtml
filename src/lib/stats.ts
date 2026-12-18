@@ -12,6 +12,7 @@ import { and, eq, gte, like, ne, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import * as schema from "../db/schema";
 import type { Env } from "../env";
+import { classifyReferrer } from "./referrer";
 
 export const RETENTION_DAYS = 180;
 const PRUNE_PROBABILITY = 0.01; // ~1% of recorded pageviews trigger a prune
@@ -38,11 +39,12 @@ export async function hashVisitor(ip: string, salt: string): Promise<string> {
 /** Record one pageview. Fire-and-forget (caller uses waitUntil). Never throws. */
 export async function recordPageview(
   env: Env,
-  info: { ip: string; host: string; path: string },
+  info: { ip: string; host: string; path: string; referer?: string | null },
 ): Promise<void> {
   try {
     const now = Date.now();
     const visitor = await hashVisitor(info.ip, env.BETTER_AUTH_SECRET);
+    const { source, refHost } = classifyReferrer(info.referer ?? null, info.host);
     const db = getDb(env);
     await db.insert(schema.pageview).values({
       ts: now,
@@ -50,6 +52,8 @@ export async function recordPageview(
       visitor,
       host: info.host.slice(0, 120),
       path: info.path.slice(0, 300),
+      refHost,
+      source,
     });
     if (Math.random() < PRUNE_PROBABILITY) {
       const cutoff = utcDate(now - RETENTION_DAYS * 86400000);
