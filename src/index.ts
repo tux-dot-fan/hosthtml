@@ -11,6 +11,7 @@ import { createKeysRouter } from "./routes/keys";
 import { createV1Api } from "./routes/v1";
 import { renderAuthMd, renderProtectedResourceMetadata } from "./authmd";
 import { getStats, isBotUserAgent, recordPageview } from "./lib/stats";
+import { injectGtm } from "./lib/gtm";
 
 type AppEnv = {
   Bindings: Env;
@@ -130,7 +131,7 @@ app.use("*", async (c, next) => {
     const pageRow = await db.select().from(schema.page).where(eq(schema.page.subdomain, prefix)).get();
     if (pageRow && pageRow.isPublic) {
       const html = (await getHtml(c.env, pageRow.path)) ?? "<h1>(empty)</h1>";
-      return c.html(html);
+      return c.html(injectGtm(html));
     }
 
     // 2) A user-level subdomain: <userSub>.hosthtml.online.
@@ -149,7 +150,7 @@ app.use("*", async (c, next) => {
         const pp = await db.select().from(schema.page).where(eq(schema.page.id, pid)).get();
         if (pp && pp.userId === userRow.id && pp.isPublic) {
           const html = (await getHtml(c.env, pp.path)) ?? "<h1>(empty)</h1>";
-          return c.html(html);
+          return c.html(injectGtm(html));
         }
       }
       // Try a page under this user by slug (or by its own page subdomain).
@@ -166,7 +167,7 @@ app.use("*", async (c, next) => {
         );
         if (match) {
           const html = (await getHtml(c.env, match.path)) ?? "<h1>(empty)</h1>";
-          return c.html(html);
+          return c.html(injectGtm(html));
         }
       }
     }
@@ -293,7 +294,7 @@ app.get("/p/:id", async (c) => {
     );
   }
   const html = (await getHtml(c.env, row.path)) ?? "<h1>(empty)</h1>";
-  return c.html(html);
+  return c.html(injectGtm(html));
 });
 
 // --- Admin stats: daily visits (PV/UV) + user growth ---

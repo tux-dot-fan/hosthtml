@@ -1,5 +1,6 @@
 // Server-rendered HTML for HostHTML. The client JS (public/app.js) is inlined
 // into CLIENT_JS by scripts/inline.mjs before deploy.
+import { GTM_BODY, GTM_HEAD } from "./lib/gtm";
 
 // This placeholder is replaced by scripts/inline.mjs.
 export const CLIENT_JS = `// HostHTML app shell: login / pages list / create / edit / visibility.
@@ -1116,6 +1117,7 @@ export function renderApp(props: AppProps): string {
   return `<!doctype html>
 <html lang="${L.htmlLang}">
 <head>
+${GTM_HEAD}
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${title}</title>
@@ -1138,6 +1140,7 @@ ${BASE_CSS}
 </style>
 </head>
 <body>
+${GTM_BODY}
   ${NAVBAR(isZh)}
   <main id="root" class="wrap">${L.appLoading}</main>
   <div class="toast" id="toast"></div>
@@ -1213,6 +1216,7 @@ export function renderLanding(
   return `<!doctype html>
 <html lang="${L.htmlLang}">
 <head>
+${GTM_HEAD}
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${title}</title>
@@ -1230,6 +1234,7 @@ ${LANDING_CSS}
 </style>
 </head>
 <body>
+${GTM_BODY}
   ${NAVBAR(isZh)}
   <main class="wrap landing">
     <section class="hero">
@@ -1326,6 +1331,7 @@ export function renderProfile(opts: {
   return `<!doctype html>
 <html lang="en">
 <head>
+${GTM_HEAD}
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${esc(opts.name)} · ${esc(opts.subdomain)}.hosthtml.online</title>
@@ -1341,6 +1347,7 @@ ${BASE_CSS}
 </style>
 </head>
 <body>
+${GTM_BODY}
   <main class="wrap">
     <section class="pf-header">
       ${opts.image ? `<img class="pf-avatar" src="${esc(opts.image)}" alt="" />` : '<div class="pf-avatar-ph">👤</div>'}
@@ -1363,12 +1370,14 @@ export function renderPublicShell(title: string): string {
   return `<!doctype html>
 <html lang="en">
 <head>
+${GTM_HEAD}
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${esc(title)} · HostHTML.Online</title>
 <script>${CLIENT_JS}</script>
 </head>
 <body>
+${GTM_BODY}
 </body>
 </html>`;
 }
@@ -1582,6 +1591,7 @@ r.<span class="fn">raise_for_status</span>()
   return `<!doctype html>
 <html lang="${isZh ? "zh-CN" : "en"}">
 <head>
+${GTM_HEAD}
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${title}</title>
@@ -1648,6 +1658,7 @@ pre code { background: transparent; padding: 0; font-size: inherit; }
 </style>
 </head>
 <body>
+${GTM_BODY}
   ${STATIC_NAV(isZh)}
   <main class="wrap">
     ${body}
@@ -1752,6 +1763,7 @@ export function renderAbout(opts: { lang?: string } = {}): string {
   return `<!doctype html>
 <html lang="${isZh ? "zh-CN" : "en"}">
 <head>
+${GTM_HEAD}
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${title}</title>
@@ -1761,6 +1773,7 @@ export function renderAbout(opts: { lang?: string } = {}): string {
 <style>${DOCS_CSS}</style>
 </head>
 <body>
+${GTM_BODY}
   ${STATIC_NAV(isZh)}
   <main class="wrap">${body}</main>
 </body>
@@ -1807,6 +1820,7 @@ export function renderContact(opts: { lang?: string } = {}): string {
   return `<!doctype html>
 <html lang="${isZh ? "zh-CN" : "en"}">
 <head>
+${GTM_HEAD}
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${title}</title>
@@ -1816,6 +1830,7 @@ export function renderContact(opts: { lang?: string } = {}): string {
 <style>${DOCS_CSS}</style>
 </head>
 <body>
+${GTM_BODY}
   ${STATIC_NAV(isZh)}
   <main class="wrap">${body}</main>
 </body>
