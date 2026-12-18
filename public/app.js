@@ -14,7 +14,7 @@ const I18N = {
     profilePublicTitle: "Public pages",
     noPages: "No pages yet. Click upload or blank to create one.", loading: "Loading…",
     pub: "🌍 Public", priv: "🔒 Private", open: "Open ↗",
-    actEdit: "✏️ Edit", actView: "👁 Open", actPub: "🌍 Publish", actPriv: "🔒 Make private",
+    actEdit: "✏️ Edit", actView: "👁 Open", actPub: "🌍 Publish", actPriv: "🔒 Make private", actStats: "📊 Stats",
     delConfirm: "Delete this page?", error: "Error: ", noTitle: "Page title?",
     editorTitle: "Edit · ", save: "💾 Save", back: "← Back",
     subLabel: "Custom URL", subPlaceholder: "my-page", subCopy: "📋 Copy",
@@ -56,7 +56,7 @@ const I18N = {
     profilePublicTitle: "公开页面",
     noPages: "还没有页面。点击上传或空白创建。", loading: "加载中…",
     pub: "🌍 公开", priv: "🔒 私有", open: "打开 ↗",
-    actEdit: "✏️ 编辑", actView: "👁 打开", actPub: "🌍 发布", actPriv: "🔒 设为私有",
+    actEdit: "✏️ 编辑", actView: "👁 打开", actPub: "🌍 发布", actPriv: "🔒 设为私有", actStats: "📊 统计",
     delConfirm: "删除此页面？", error: "错误：", noTitle: "页面标题？",
     editorTitle: "编辑 · ", save: "💾 保存", back: "← 返回",
     subLabel: "专属网址", subPlaceholder: "my-page", subCopy: "📋 复制",
@@ -502,8 +502,10 @@ async function loadPages() {
               <button class="edit" data-id="${p.id}">${t.actEdit}</button>
               <button class="view" data-id="${p.id}">${t.actView}</button>
               <button class="pub-toggle" data-id="${p.id}" data-pub="${p.isPublic}">${p.isPublic ? t.actPriv : t.actPub}</button>
+              <button class="stats" data-id="${p.id}">${t.actStats}</button>
               <button class="del" data-id="${p.id}">🗑</button>
             </div>
+            <div class="my-card-stats" style="display:none"></div>
           </div>
         </li>`;
         },
@@ -529,6 +531,19 @@ async function loadPages() {
           await api(`/api/pages/${b.dataset.id}`, { method: "PUT", body: JSON.stringify({ isPublic }) });
           toast(isPublic ? (LANG === "zh" ? "已发布 🌍" : "Published 🌍") : (LANG === "zh" ? "已设为私有 🔒" : "Made private 🔒"));
           loadPages();
+        } catch (err) { toast(t.error + err.message); }
+      };
+    });
+    list.querySelectorAll(".stats").forEach((b) => {
+      b.onclick = async () => {
+        const card = b.closest(".my-card");
+        const box = card.querySelector(".my-card-stats");
+        try {
+          const { stats } = await api(`/api/pages/${b.dataset.id}/stats`);
+          box.textContent = LANG === "zh"
+            ? `📊 累计浏览 ${stats.pv} · 访客 ${stats.uv} · 近 7 天 ${stats.pv7} 次（极简测试数据）`
+            : `📊 ${stats.pv} views · ${stats.uv} visitors · ${stats.pv7} in last 7 days (minimal beta)`;
+          box.style.display = "block";
         } catch (err) { toast(t.error + err.message); }
       };
     });

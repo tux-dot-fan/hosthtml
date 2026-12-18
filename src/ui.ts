@@ -2,6 +2,7 @@
 // into CLIENT_JS by scripts/inline.mjs before deploy.
 import { GTM_BODY, GTM_HEAD } from "./lib/gtm";
 import type { TrafficData, TrafficPageRow } from "./lib/analytics";
+import type { DemandSummary } from "./lib/page-stats";
 
 // This placeholder is replaced by scripts/inline.mjs.
 export const CLIENT_JS = `// HostHTML app shell: login / pages list / create / edit / visibility.
@@ -20,7 +21,7 @@ const I18N = {
     profilePublicTitle: "Public pages",
     noPages: "No pages yet. Click upload or blank to create one.", loading: "Loading…",
     pub: "🌍 Public", priv: "🔒 Private", open: "Open ↗",
-    actEdit: "✏️ Edit", actView: "👁 Open", actPub: "🌍 Publish", actPriv: "🔒 Make private",
+    actEdit: "✏️ Edit", actView: "👁 Open", actPub: "🌍 Publish", actPriv: "🔒 Make private", actStats: "📊 Stats",
     delConfirm: "Delete this page?", error: "Error: ", noTitle: "Page title?",
     editorTitle: "Edit · ", save: "💾 Save", back: "← Back",
     subLabel: "Custom URL", subPlaceholder: "my-page", subCopy: "📋 Copy",
@@ -62,7 +63,7 @@ const I18N = {
     profilePublicTitle: "公开页面",
     noPages: "还没有页面。点击上传或空白创建。", loading: "加载中…",
     pub: "🌍 公开", priv: "🔒 私有", open: "打开 ↗",
-    actEdit: "✏️ 编辑", actView: "👁 打开", actPub: "🌍 发布", actPriv: "🔒 设为私有",
+    actEdit: "✏️ 编辑", actView: "👁 打开", actPub: "🌍 发布", actPriv: "🔒 设为私有", actStats: "📊 统计",
     delConfirm: "删除此页面？", error: "错误：", noTitle: "页面标题？",
     editorTitle: "编辑 · ", save: "💾 保存", back: "← 返回",
     subLabel: "专属网址", subPlaceholder: "my-page", subCopy: "📋 复制",
@@ -508,8 +509,10 @@ async function loadPages() {
               <button class="edit" data-id="\${p.id}">\${t.actEdit}</button>
               <button class="view" data-id="\${p.id}">\${t.actView}</button>
               <button class="pub-toggle" data-id="\${p.id}" data-pub="\${p.isPublic}">\${p.isPublic ? t.actPriv : t.actPub}</button>
+              <button class="stats" data-id="\${p.id}">\${t.actStats}</button>
               <button class="del" data-id="\${p.id}">🗑</button>
             </div>
+            <div class="my-card-stats" style="display:none"></div>
           </div>
         </li>\`;
         },
@@ -535,6 +538,19 @@ async function loadPages() {
           await api(\`/api/pages/\${b.dataset.id}\`, { method: "PUT", body: JSON.stringify({ isPublic }) });
           toast(isPublic ? (LANG === "zh" ? "已发布 🌍" : "Published 🌍") : (LANG === "zh" ? "已设为私有 🔒" : "Made private 🔒"));
           loadPages();
+        } catch (err) { toast(t.error + err.message); }
+      };
+    });
+    list.querySelectorAll(".stats").forEach((b) => {
+      b.onclick = async () => {
+        const card = b.closest(".my-card");
+        const box = card.querySelector(".my-card-stats");
+        try {
+          const { stats } = await api(\`/api/pages/\${b.dataset.id}/stats\`);
+          box.textContent = LANG === "zh"
+            ? \`📊 累计浏览 \${stats.pv} · 访客 \${stats.uv} · 近 7 天 \${stats.pv7} 次（极简测试数据）\`
+            : \`📊 \${stats.pv} views · \${stats.uv} visitors · \${stats.pv7} in last 7 days (minimal beta)\`;
+          box.style.display = "block";
         } catch (err) { toast(t.error + err.message); }
       };
     });
@@ -961,6 +977,8 @@ const BASE_CSS = `
   .page-actions button.edit { border-color: rgba(47,129,247,.5); color: #2f81f7; }
   .page-actions button.pub-toggle { border-color: rgba(46,160,67,.5); color: #2da44e; }
   .page-actions button.del { border-color: rgba(248,81,73,.5); color: #f85149; }
+  .page-actions button.stats { border-color: rgba(124,92,255,.55); color: #7c5cff; }
+  .my-card-stats { margin-top: 8px; padding: 7px 10px; border-radius: 8px; background: var(--bg-soft); border: 1px dashed var(--border); font-size: 12.5px; color: var(--text); line-height: 1.5; }
   /* editor title input + advanced settings */
   .ed-title-input { flex: 1; font-size: 20px; font-weight: 700; border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; background: transparent; color: var(--text); min-width: 0; }
   .ed-advanced { border: 1px dashed var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
@@ -1470,6 +1488,7 @@ export function renderDocs(opts: { lang?: string } = {}): string {
 <span class="kw">PUT</span>    <span class="url">/api/v1/pages/:id</span>      <span class="cmt"># partial update (any of title/content/...)</span>
 <span class="kw">DELETE</span> <span class="url">/api/v1/pages/:id</span>      <span class="cmt"># delete (also removes R2 objects)</span>
 
+<span class="kw">GET</span>    <span class="url">/api/v1/pages/:id/stats</span> <span class="cmt"># minimal visit stats (beta)</span>
 <span class="kw">GET</span>    <span class="url">/api/v1/me</span>             <span class="cmt"># current authenticated user</span></code></pre>`;
 
   const ex1 = `<pre><code><span class="kw">curl</span> -X POST https://hosthtml.online/api/v1/pages \\
@@ -1558,6 +1577,7 @@ r.<span class="fn">raise_for_status</span>()
         <tr><td>POST</td><td>/api/v1/pages</td><td>${isZh ? "创建新页面。必填 title 与 content；可选 isPublic/subdomain/description/cover。" : "Create a page. Requires <code>title</code> + <code>content</code>; accepts <code>isPublic</code>, <code>subdomain</code>, <code>description</code>, <code>cover</code> (data URL)."}</td></tr>
         <tr><td>PUT</td><td>/api/v1/pages/:id</td><td>${isZh ? "局部更新。任意字段：title/content/isPublic/subdomain/description/cover。" : "Partial update. Any of: <code>title</code>, <code>content</code>, <code>isPublic</code>, <code>subdomain</code>, <code>description</code>, <code>cover</code>."}</td></tr>
         <tr><td>DELETE</td><td>/api/v1/pages/:id</td><td>${isZh ? "删除页面及其 R2 中的内容。" : "Delete the page and its R2 content."}</td></tr>
+        <tr><td>GET</td><td>/api/v1/pages/:id/stats</td><td>${isZh ? "（beta）单个页面的极简访问统计：总 PV、UV、近 7 天 PV。" : "(beta) Minimal visit stats for one page: total PV, UV, last-7-day PV."}</td></tr>
       </tbody>
     </table>
     <p class="muted doc-note">${isZh ? "cover 字段：data URL 形式的图片（image/png|jpeg|gif|webp），保存为约 800px 的压缩版本。" : "The <code>cover</code> field is a <code>data:image/...</code> URL, stored as a ~800px compressed version."}</p>
@@ -1894,6 +1914,7 @@ const ADMIN_CSS = `
   .adm-panel-h .fill { flex:1; }
   .adm-panel-b { padding:16px 18px; }
   .adm-panel-b.flush { padding:0; }
+  .adm-panel-b .adm-kpis { margin-bottom:0; }
 
   /* Segmented control */
   .adm-seg { display:inline-flex; border:1px solid var(--border); border-radius:9px; padding:2px; gap:2px; background:var(--bg-soft); }
@@ -2138,7 +2159,12 @@ ${ADMIN_CSS}
 }
 
 /** Overview (/admin): KPI cards + bar chart + daily table. */
-export function renderAdmin(opts: { lang?: string; admin?: boolean; stats?: AdminStatsData | null } = {}): string {
+export function renderAdmin(opts: {
+  lang?: string;
+  admin?: boolean;
+  stats?: AdminStatsData | null;
+  demand?: DemandSummary | null;
+} = {}): string {
   const isZh = opts.lang === "zh";
   if (!opts.admin || !opts.stats) return adminGate(opts.lang);
   const s = opts.stats;
@@ -2165,6 +2191,56 @@ export function renderAdmin(opts: { lang?: string; admin?: boolean; stats?: Admi
     .join("");
   const firstDate = s.daily[0]?.date ?? s.range.from;
   const lastDate = s.daily[s.daily.length - 1]?.date ?? s.range.to;
+
+  // Demand probe panel: how many users clicked the per-page Stats button and
+  // how many API clients / agents fetched page stats.
+  const dm = opts.demand;
+  const demandKind = (k: string): string =>
+    k === "user_stats_click"
+      ? (isZh ? "用户点击按钮" : "User button click")
+      : k === "agent_stats_fetch"
+        ? (isZh ? "Agent 获取" : "Agent fetch")
+        : (isZh ? "API Key 获取" : "API key fetch");
+  const demandPanel = dm
+    ? `<div class="adm-panel">
+        <div class="adm-panel-h">
+          <h2>${isZh ? "统计功能需求（探测）" : "Stats demand (probe)"}</h2>
+          <span class="sub">${isZh ? "每篇文档的「📊 统计」按钮点击 + /api/v1/pages/:id/stats 调用次数；只提供极简数据" : "Per-page 📊 Stats button clicks + /api/v1/pages/:id/stats calls; minimal data only"}</span>
+        </div>
+        <div class="adm-panel-b">
+          <div class="adm-kpis">
+            ${kpi(isZh ? "用户点击「统计」" : "User button clicks", dm.userClicks, isZh ? `${dm.userClickers} 位用户 · ${dm.clickedPages} 篇文档` : `${dm.userClickers} users · ${dm.clickedPages} pages`)}
+            ${kpi(isZh ? "Agent 获取统计" : "Agent stats fetches", dm.agentFetches, isZh ? `${dm.agentFetchers} 个 Agent` : `${dm.agentFetchers} agents`)}
+            ${kpi(isZh ? "人类 API Key 获取" : "Human API fetches", dm.userApiFetches, isZh ? `${dm.userApiFetchers} 个账号` : `${dm.userApiFetchers} accounts`)}
+            ${kpi(isZh ? "合计" : "Total", dm.total, isZh ? "全部探测事件" : "all probe events")}
+          </div>
+        </div>
+        ${dm.recent.length
+          ? `<div class="adm-scroll"><table class="adm-tbl">
+              <thead><tr>
+                <th>${isZh ? "时间 (UTC)" : "Time (UTC)"}</th>
+                <th>${isZh ? "类型" : "Kind"}</th>
+                <th>${isZh ? "谁" : "Who"}</th>
+                <th>${isZh ? "文档" : "Page"}</th>
+                <th>${isZh ? "备注" : "Meta"}</th>
+              </tr></thead>
+              <tbody>${dm.recent
+                .slice(0, 15)
+                .map(
+                  (r) => `<tr>
+                    <td class="adm-mono">${fmtTime(r.ts)}</td>
+                    <td><span class="adm-pill ${r.kind === "user_stats_click" ? "pub" : r.kind === "agent_stats_fetch" ? "rev" : "priv"}">${esc(demandKind(r.kind))}</span></td>
+                    <td><div class="main">${esc(r.actorLabel || r.actorId || "—")}</div><div class="sub adm-mono">${esc(r.actorKind || "")}</div></td>
+                    <td><div class="main">${esc(r.pageTitle || "—")}</div><div class="sub adm-mono">${esc(r.pageId || "")}</div></td>
+                    <td class="adm-mono">${esc(r.meta || "—")}</td>
+                  </tr>`,
+                )
+                .join("")}</tbody>
+            </table></div>`
+          : `<div class="adm-empty">${isZh ? "还没有人点击或调用统计接口" : "No clicks or stats fetches yet"}</div>`}
+      </div>`
+    : "";
+
   const content = `
     <div class="adm-head">
       <h1>${isZh ? "概览" : "Overview"}</h1>
@@ -2177,6 +2253,7 @@ export function renderAdmin(opts: { lang?: string; admin?: boolean; stats?: Admi
       ${kpi(isZh ? "有效 Agent" : "Active agents", s.totals.activeAgents)}
       ${kpi(isZh ? "公开页面" : "Public pages", s.totals.publicPages)}
     </div>
+    ${demandPanel}
     <div class="adm-panel">
       <div class="adm-panel-h">
         <h2>${isZh ? "每日访问量" : "Daily visits"}</h2>

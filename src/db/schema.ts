@@ -123,3 +123,22 @@ export const pageview = sqliteTable(
   },
   (t) => [index("idx_pageview_date").on(t.date), index("idx_pageview_date_visitor").on(t.date, t.visitor)],
 );
+
+// Demand probe for the analytics feature: clicks / API calls counted in admin.
+// See migrations/0010_stats_demand.sql.
+export const statsDemand = sqliteTable(
+  "stats_demand",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    ts: integer("ts").notNull(),
+    date: text("date").notNull(),
+    kind: text("kind").notNull(), // user_stats_click | user_api_stats_fetch | agent_stats_fetch
+    actorId: text("actorId"),
+    actorKind: text("actorKind"),
+    actorLabel: text("actorLabel"),
+    pageId: text("pageId"),
+    pageTitle: text("pageTitle"),
+    meta: text("meta"),
+  },
+  (t) => [index("idx_stats_demand_kind_date").on(t.kind, t.date), index("idx_stats_demand_ts").on(t.ts)],
+);

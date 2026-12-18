@@ -14,6 +14,7 @@ import { deleteCover, deleteHtml, putCover, putHtml } from "../lib/storage";
 import type { Env } from "../env";
 import { findActiveToken, touchToken } from "../lib/api-keys";
 import { findActiveAgent, rateLimitRegistration, registerAgent, touchAgent } from "../lib/agents";
+import { getSimplePageStats, recordDemand } from "../lib/page-stats";
 
 interface AuthedUser {
   id: string;
@@ -232,6 +233,41 @@ export function createV1Api() {
     const obj = await c.env.HTML_BUCKET.get(row.path);
     const content = obj ? await obj.text() : "";
     return c.json({ page: { ...pageRowToJson(row), content } });
+  });
+
+  // Minimal per-page stats (PV / UV / last-7-day PV). Calls are logged to
+  // stats_demand (agent_stats_fetch for agents, user_api_stats_fetch for human
+  // API keys) so we can count how many agents actually want usage data.
+  api.get("/pages/:id/stats", async (c) => {
+    const user = (c as unknown as AuthCtx)._authedUser;
+    if (!user) return c.json({ error: "unauthorized" }, 401);
+    const id = c.req.param("id");
+    const db = getDb(c.env);
+    const row = await db.select().from(schema.page).where(eq(schema.page.id, id)).get();
+    if (!row || row.userId !== user.id) return c.json({ error: "not_found" }, 404);
+    const uRow = await db.select().from(schema.user).where(eq(schema.user.id, user.id)).get();
+    const stats = await getSimplePageStats(c.env, row, uRow?.subdomain ?? null);
+    const isAgent = user.kind === "agent";
+    c.executionCtx.waitUntil(
+      recordDemand(c.env, {
+        kind: isAgent ? "agent_stats_fetch" : "user_api_stats_fetch",
+        actorId: user.id,
+        actorKind: user.kind,
+        actorLabel: isAgent ? user.name : user.email,
+        pageId: row.id,
+        pageTitle: row.title,
+        meta: c.req.header("user-agent")?.slice(0, 200) ?? null,
+      }),
+    );
+    return c.json({
+      page: {
+        id: row.id,
+        title: row.title,
+        url: row.subdomain ? `https://${row.subdomain}.hosthtml.online` : `/p/${row.id}`,
+      },
+      stats,
+      note: "Minimal stats while we test demand. Counts page views recorded since 2026-12-18 (UTC).",
+    });
   });
 
   api.post("/pages", async (c) => {

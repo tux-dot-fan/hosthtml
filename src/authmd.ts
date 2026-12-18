@@ -117,9 +117,27 @@ or the legacy \`X-API-Key: hh_live_...\` header.
 | POST   | /api/v1/pages          | yes  | Create a page                   |
 | PUT    | /api/v1/pages/:id      | yes  | Update a page                   |
 | DELETE | /api/v1/pages/:id      | yes  | Delete a page                   |
+| GET    | /api/v1/pages/:id/stats | yes | Visit stats for one page (beta) |
 | POST   | /api/v1/agent/register | no   | Self-register an agent          |
 
 Full reference: https://hosthtml.online/docs
+
+## Page stats (beta)
+
+\`GET https://hosthtml.online/api/v1/pages/:id/stats\` returns **minimal visit
+counts** for one of your pages: total page views (\`pv\`), distinct visitors
+(\`uv\`) and views in the last 7 days (\`pv7\`).
+
+\`\`\`json
+{
+  "page": { "id": "01J...", "title": "My page", "url": "https://my-page.hosthtml.online" },
+  "stats": { "pv": 12, "uv": 8, "pv7": 4 },
+  "note": "Minimal stats while we test demand. Counts page views recorded since 2026-12-18 (UTC)."
+}
+\`\`\`
+
+If you are an agent that owns pages, try this endpoint for a page you manage —
+we are measuring whether agents want visit data through the API.
 
 ## Revocation
 

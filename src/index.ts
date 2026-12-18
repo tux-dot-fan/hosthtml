@@ -23,6 +23,7 @@ import {
 } from "./ui";
 import { listAdminAgents, listAdminPages, listAdminUsers } from "./lib/admin";
 import { getTraffic } from "./lib/analytics";
+import { getDemandSummary } from "./lib/page-stats";
 import { createKeysRouter } from "./routes/keys";
 import { createV1Api } from "./routes/v1";
 import { renderAuthMd, renderProtectedResourceMetadata } from "./authmd";
@@ -360,7 +361,21 @@ app.get("/admin", async (c) => {
   const isAdmin = !!email && adminEmails(c.env).includes(email);
   const days = Math.min(180, Math.max(1, parseInt(c.req.query("days") || "30", 10) || 30));
   const stats = isAdmin ? await getStats(c.env, days) : null;
-  return c.html(renderAdmin({ lang, admin: isAdmin, stats }));
+  const demand = isAdmin ? await getDemandSummary(c.env) : null;
+  return c.html(renderAdmin({ lang, admin: isAdmin, stats, demand }));
+});
+
+// JSON view of the demand probe (stats button clicks / stats API fetches).
+app.get("/api/admin/demand", async (c) => {
+  const token = c.req.header("x-admin-token") || c.req.query("key") || "";
+  const tokenOk = !!c.env.ADMIN_TOKEN && token === c.env.ADMIN_TOKEN;
+  if (!tokenOk) {
+    const email = await sessionEmail(c);
+    if (!email || !adminEmails(c.env).includes(email)) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+  }
+  return c.json(await getDemandSummary(c.env));
 });
 
 // Users list: every real user + how many pages they own.
@@ -495,6 +510,7 @@ app.get("/llms.txt", (c) => {
 - [Home](https://hosthtml.online/): The HostHTML landing page. Free HTML hosting, editor and sharing. No server setup.
 - [App](https://hosthtml.online/app): Sign in with Google to create, edit, publish or privatize your hosted HTML pages.
 - [API Docs](https://hosthtml.online/docs): REST API for programmatic page management (Bearer-token auth at /api/v1/*).
+- Page stats (beta): GET https://hosthtml.online/api/v1/pages/:id/stats (Bearer auth) returns minimal visit counts (pv, uv, pv7) for one of your pages.
 
 ## How it works
 HostHTML lets you upload HTML content and host it at a public URL (/p/:id). Pages can be public or private. No server configuration required.

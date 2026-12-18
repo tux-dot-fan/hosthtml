@@ -7,6 +7,7 @@ import { deleteCover, deleteHtml, pageKey, putCover, putHtml } from "../lib/stor
 import type { Auth } from "../auth";
 import type { Env } from "../env";
 import { requireAuth, type UserVar } from "../lib/auth-mw";
+import { getSimplePageStats, recordDemand } from "../lib/page-stats";
 
 /** slugify a title into a URL-safe, unique-ish id fragment. */
 function slugify(s: string): string {
@@ -205,6 +206,33 @@ export function createApi(getAuth: (env: Env) => Auth) {
         updatedAt: row.updatedAt,
         content,
       },
+    });
+  });
+
+  // Minimal per-page stats (PV / UV / last-7-day PV). Every click is logged to
+  // stats_demand (kind user_stats_click) to probe demand for paid analytics.
+  api.get("/pages/:id/stats", async (c) => {
+    const user = c.get("user");
+    const id = c.req.param("id");
+    const db = getDb(c.env);
+    const row = await db.select().from(schema.page).where(eq(schema.page.id, id)).get();
+    if (!row || row.userId !== user.id) return c.json({ error: "not found" }, 404);
+    const uRow = await db.select().from(schema.user).where(eq(schema.user.id, user.id)).get();
+    const stats = await getSimplePageStats(c.env, row, uRow?.subdomain ?? null);
+    c.executionCtx.waitUntil(
+      recordDemand(c.env, {
+        kind: "user_stats_click",
+        actorId: user.id,
+        actorKind: "user",
+        actorLabel: uRow?.email ?? user.email,
+        pageId: row.id,
+        pageTitle: row.title,
+      }),
+    );
+    return c.json({
+      page: { id: row.id, title: row.title },
+      stats,
+      note: "Minimal stats while we test demand. Counts page views recorded since 2026-12-18 (UTC).",
     });
   });
 
