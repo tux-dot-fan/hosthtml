@@ -10,6 +10,7 @@ import { requireAuth, type UserVar } from "../lib/auth-mw";
 import { getSimplePageStats, recordDemandBatch } from "../lib/page-stats";
 import { byteLength, checkQuota, getUsage, getUserPlan, normalizePlan, validateProFields } from "../lib/plans";
 import { hashPagePassword } from "../lib/page-guard";
+import { scanPageContent } from "../lib/content-scan";
 
 /** slugify a title into a URL-safe, unique-ish id fragment. */
 function slugify(s: string): string {
@@ -170,6 +171,11 @@ export function createApi(getAuth: (env: Env) => Auth) {
     const { title, content, cover, description } = body;
     if (!title || typeof content !== "string") return c.json({ error: "title and content are required" }, 400);
 
+    const scan = scanPageContent(content);
+    if (!scan.ok) {
+      console.warn("content_scan_blocked", JSON.stringify({ userId: user.id, signals: scan.signals }));
+      return c.json({ error: "content_blocked", code: "phishing_suspected", message: scan.message, signals: scan.signals }, 403);
+    }
     const bytes = byteLength(content);
     const plan = await getUserPlan(c.env, user.id);
     const quota = await checkQuota(c.env, user.id, { newBytes: bytes, isNewPage: true });
@@ -336,6 +342,11 @@ export function createApi(getAuth: (env: Env) => Auth) {
     const plan = await getUserPlan(c.env, user.id);
     let size = row.size;
     if (typeof body.content === "string") {
+      const scan = scanPageContent(body.content);
+      if (!scan.ok) {
+        console.warn("content_scan_blocked", JSON.stringify({ userId: user.id, pageId: id, signals: scan.signals }));
+        return c.json({ error: "content_blocked", code: "phishing_suspected", message: scan.message, signals: scan.signals }, 403);
+      }
       const bytes = byteLength(body.content);
       const quota = await checkQuota(c.env, user.id, { newBytes: bytes, oldBytes: row.size, isNewPage: false });
       if (!quota.ok) {
